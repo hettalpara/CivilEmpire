@@ -1,0 +1,179 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &4494473063689806572
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8877242375067185761}
+  - component: {fileID: 5506324404808528444}
+  - component: {fileID: 4580549005893018404}
+  - component: {fileID: 5464689301584715363}
+  m_Layer: 0
+  m_Name: EngineerPlayer
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8877242375067185761
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4494473063689806572}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 4219321436356719237}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!143 &5506324404808528444
+CharacterController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4494473063689806572}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Height: 1.88
+  m_Radius: 0.36
+  m_SlopeLimit: 45
+  m_StepOffset: 0.35
+  m_SkinWidth: 0.08
+  m_MinMoveDistance: 0.001
+  m_Center: {x: 0, y: 0.94, z: 0}
+--- !u!114 &4580549005893018404
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4494473063689806572}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a2bc9a93a3258e7438fe636edbdf4c39, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.PlayerProceduralAnimator
+  hips: {fileID: 0}
+  torso: {fileID: 0}
+  headPivot: {fileID: 0}
+  armL: {fileID: 0}
+  armR: {fileID: 0}
+  legL: {fileID: 0}
+  legR: {fileID: 0}
+  walkFrequency: 7.5
+  runFrequency: 12
+  walkSwingDegrees: 34
+  runSwingDegrees: 56
+  blendSpeed: 12
+--- !u!114 &5464689301584715363
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4494473063689806572}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 567736dac32b0044abc95b2185f105b0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.Phase1PlayerController
+  playerName: Alex Mercer
+  playerTitle: Site Owner / Civil Engineer
+  walkSpeed: 4.6
+  runSpeed: 8.4
+  jumpHeight: 1.35
+  gravity: -20
+  turnSmoothSpeed: 14
+  probeRadius: 4.2
+  interactMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  cameraRig: {fileID: 0}
+  proceduralAnimator: {fileID: 4580549005893018404}
+  visualRoot: {fileID: 3586513270888720447}
+--- !u!1001 &4396835951780222318
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 8877242375067185761}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071067
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+      propertyPath: m_Name
+      value: VisualRig
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+--- !u!1 &3586513270888720447 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+  m_PrefabInstance: {fileID: 4396835951780222318}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &4219321436356719237 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: a4e10b220ddb0fe4a8981276de09ce4c, type: 3}
+  m_PrefabInstance: {fileID: 4396835951780222318}
+  m_PrefabAsset: {fileID: 0}

@@ -3,7 +3,9 @@
   "rootNamespace": "CivilEmpire.Editor",
   "references": [
     "CivilEmpire.Core",
-    "CivilEmpire.Gameplay"
+    "CivilEmpire.Gameplay",
+    "CivilEmpire.Phase1",
+    "Unity.RenderPipelines.Core.Runtime"
   ],
   "includePlatforms": [
     "Editor"

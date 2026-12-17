@@ -4,6 +4,7 @@
   "references": [
     "CivilEmpire.Core",
     "CivilEmpire.Gameplay",
+    "CivilEmpire.Phase1",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],
