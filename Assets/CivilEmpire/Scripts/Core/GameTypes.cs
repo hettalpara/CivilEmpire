@@ -189,6 +189,51 @@ namespace CivilEmpire.Core
         UnderRepair = 3
     }
 
+    public enum LoanProductType
+    {
+        LandPurchaseLoan = 0,
+        ConstructionLoan = 1,
+        EquipmentLoan = 2,
+        BusinessExpansionLoan = 3,
+        EmergencyWorkingCapitalLoan = 4
+    }
+
+    public enum LoanApplicationStatus
+    {
+        Submitted = 0,
+        UnderReview = 1,
+        Approved = 2,
+        Rejected = 3,
+        Disbursed = 4
+    }
+
+    public enum LoanStatus
+    {
+        Active = 0,
+        GracePeriod = 1,
+        Delinquent = 2,
+        Defaulted = 3,
+        ClosedEarly = 4,
+        ClosedPaidOff = 5
+    }
+
+    public enum BankNpcRole
+    {
+        Receptionist = 0,
+        LoanOfficer = 1,
+        BankManager = 2,
+        Cashier = 3
+    }
+
+    public enum FinancialDateFilter
+    {
+        Today = 0,
+        ThisWeek = 1,
+        ThisMonth = 2,
+        ThisYear = 3,
+        CustomRange = 4
+    }
+
     public enum GraphicsTier
     {
         Low = 0,

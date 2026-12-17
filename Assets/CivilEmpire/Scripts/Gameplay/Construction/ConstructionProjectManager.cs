@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CivilEmpire.Banking;
 using CivilEmpire.Core;
 using CivilEmpire.Economy;
 using CivilEmpire.Market;
@@ -91,6 +92,9 @@ namespace CivilEmpire.Construction
                 data.projects.Add(sites[i].ExportSaveRecord());
             }
 
+            var banking = FindAnyObjectByType<BankingManager>();
+            if (banking != null) banking.SaveFinanceState($"{target}_banking");
+
             return _saveService.Save(data, target);
         }
 
@@ -145,6 +149,9 @@ namespace CivilEmpire.Construction
                     }
                 }
             }
+
+            var banking = FindAnyObjectByType<BankingManager>();
+            if (banking != null) banking.LoadFinanceState($"{target}_banking");
 
             var sites = FindObjectsByType<ConstructionSite>();
             for (int i = 0; i < data.projects.Count; i++)

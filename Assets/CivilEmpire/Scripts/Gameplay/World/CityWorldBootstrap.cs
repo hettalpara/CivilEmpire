@@ -72,6 +72,12 @@ namespace CivilEmpire.World
                 BuildVehicles();
             }
 
+            if (GameObject.Find("BankBranchLobby") == null)
+            {
+                var lm = GameObject.Find("CityLandmarks") ?? new GameObject("CityLandmarks");
+                BuildBankBranchLobby(lm.transform);
+            }
+
             PlayerController player = FindAnyObjectByType<PlayerController>();
             if (player == null)
             {
@@ -184,6 +190,64 @@ namespace CivilEmpire.World
             SpawnVisualOrBox(cityHallPrefab, "CityHall_Permits", root.transform, new Vector3(0, 0, 88), new Vector3(0, 180, 0), new Vector3(16, 10, 12), new Color(0.84f, 0.83f, 0.80f));
             SpawnVisualOrBox(bankBuildingPrefab, "ApexBank_HQ", root.transform, new Vector3(20, 0, -16), Vector3.zero, new Vector3(14, 12, 10), new Color(0.25f, 0.42f, 0.58f));
             SpawnVisualOrBox(supplyDepotPrefab, "MaterialsSupplyDepot", root.transform, new Vector3(-20, 0, -16), Vector3.zero, new Vector3(16, 6, 12), new Color(0.75f, 0.42f, 0.16f));
+            BuildBankBranchLobby(root.transform);
+        }
+
+        private static void BuildBankBranchLobby(Transform landmarksRoot)
+        {
+            var lobby = new GameObject("BankBranchLobby");
+            lobby.transform.SetParent(landmarksRoot, false);
+            lobby.transform.position = new Vector3(20f, 0.02f, -4.5f);
+
+            // Polished marble banking pavilion floor & glass awning posts
+            CreateBox("LobbyFloor", lobby.transform, new Vector3(0, 0.04f, 0), new Vector3(12f, 0.08f, 6.5f), new Color(0.86f, 0.85f, 0.82f));
+            CreateBox("LobbyHeader", lobby.transform, new Vector3(0, 3.2f, -2.8f), new Vector3(11.6f, 0.45f, 0.5f), new Color(0.14f, 0.24f, 0.42f));
+
+            SpawnResourcePropOrBox("Banking/PFB_BankLobbyBooth", "ReceptionBooth", lobby.transform, new Vector3(-3.6f, 0.08f, 0.8f), new Vector3(2.2f, 1.1f, 0.9f), new Color(0.88f, 0.86f, 0.82f));
+            SpawnResourcePropOrBox("Banking/PFB_BankLoanDesk", "LoanOfficerDesk", lobby.transform, new Vector3(0f, 0.08f, 1.1f), new Vector3(2.0f, 0.8f, 1.0f), new Color(0.36f, 0.18f, 0.10f));
+            SpawnResourcePropOrBox("Banking/PFB_BankTellerCounter", "TellerCounter", lobby.transform, new Vector3(3.8f, 0.08f, 1.0f), new Vector3(3.2f, 1.1f, 0.9f), new Color(0.36f, 0.18f, 0.10f));
+
+            SpawnBankNpc("Banking/PFB_BankNPC_Receptionist", BankNpcRole.Receptionist, "Sophia Lane", "Welcome to Apex Civic Bank! Let me help you navigate loans, statements & expansion.", lobby.transform, new Vector3(-3.6f, 0.08f, 1.7f));
+            SpawnBankNpc("Banking/PFB_BankNPC_LoanOfficer", BankNpcRole.LoanOfficer, "Evelyn Brooks", "Hello! Submit a Land, Construction, or Equipment loan application with me anytime.", lobby.transform, new Vector3(0f, 0.08f, 2.0f));
+            SpawnBankNpc("Banking/PFB_BankNPC_Manager", BankNpcRole.BankManager, "Victor Sterling", "Good day. Speak with me regarding rejected applications or Prime credit upgrades.", lobby.transform, new Vector3(1.6f, 0.08f, -0.4f));
+            SpawnBankNpc("Banking/PFB_BankNPC_Cashier", BankNpcRole.Cashier, "Daniel Choi", "Cashier desk ready for EMI repayments, partial prepayments, and early loan closure.", lobby.transform, new Vector3(3.8f, 0.08f, 1.9f));
+        }
+
+        private static void SpawnResourcePropOrBox(string resPath, string goName, Transform parent, Vector3 localPos, Vector3 boxSize, Color col)
+        {
+            var prefab = Resources.Load<GameObject>(resPath);
+            if (prefab != null)
+            {
+                var inst = Instantiate(prefab, parent);
+                inst.name = goName;
+                inst.transform.localPosition = localPos;
+                inst.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            }
+            else
+            {
+                CreateBox(goName, parent, localPos + Vector3.up * (boxSize.y * 0.5f), boxSize, col);
+            }
+        }
+
+        private static void SpawnBankNpc(string resPath, BankNpcRole role, string npcName, string greeting, Transform parent, Vector3 localPos)
+        {
+            var prefab = Resources.Load<GameObject>(resPath);
+            GameObject go;
+            if (prefab != null)
+            {
+                go = Instantiate(prefab, parent);
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                go.transform.SetParent(parent, false);
+                go.transform.localScale = new Vector3(0.55f, 0.9f, 0.55f);
+            }
+            go.name = $"BankStaff_{role}";
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            var npc = go.GetComponent<BankStaffNpc>() ?? go.AddComponent<BankStaffNpc>();
+            npc.Configure(role, npcName, "apex_civic", greeting);
         }
 
         private void BuildVehicles()

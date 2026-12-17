@@ -17,9 +17,18 @@ namespace CivilEmpire.Editor
         public const string WorkerFbxPath = "Assets/CivilEmpire/Models/Characters/ConstructionWorker.fbx";
         public const string ControllerPath = "Assets/CivilEmpire/Animations/CivilEmpireCharacter.controller";
         public const string WorkerAiControllerPath = "Assets/CivilEmpire/Animations/CivilEmpireWorkerAI.controller";
+        public const string BankNpcControllerPath = "Assets/CivilEmpire/Animations/CivilEmpireBankNPC.controller";
         public const string CharPrefabDir = "Assets/CivilEmpire/Prefabs/Characters";
         public const string WorkersPrefabDir = "Assets/CivilEmpire/Prefabs/Workers";
         public const string Phase1PlayerPrefabPath = "Assets/CivilEmpire/Prefabs/Phase1/EngineerPlayer.prefab";
+
+        private static readonly string[] Phase9BankNpcIds =
+        {
+            "BankNPC_Receptionist",
+            "BankNPC_LoanOfficer",
+            "BankNPC_Manager",
+            "BankNPC_Cashier"
+        };
 
         private static readonly string[] Phase7ProfessionIds =
         {
@@ -74,6 +83,7 @@ namespace CivilEmpire.Editor
             BuildVisualPrefab("PFB_ConstructionWorker", wrkModel, controller);
 
             BuildPhase7WorkerPrefabsAndTools();
+            BuildPhase9BankNpcsAndFurniture();
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -135,6 +145,119 @@ namespace CivilEmpire.Editor
             Debug.Log("[CharacterPipelineBuilder] Built Phase 7 profession Worker AI controller, 6 Humanoid prefabs & 6 Tool prefabs.");
         }
 
+        [MenuItem("CivilEmpire/Phase 9/Build Bank NPCs & Interior Furniture Prefabs")]
+        public static void BuildPhase9BankNpcsAndFurniture()
+        {
+            EnsureDir("Assets/CivilEmpire/Animations");
+            EnsureDir("Assets/CivilEmpire/Resources/Banking");
+
+            foreach (string id in Phase9BankNpcIds)
+            {
+                ConfigureHumanoidFbx($"Assets/CivilEmpire/Models/Characters/{id}.fbx");
+            }
+
+            string refFbx = $"Assets/CivilEmpire/Models/Characters/{Phase9BankNpcIds[0]}.fbx";
+            var bankCtrl = BuildBankNpcAnimatorController(refFbx, BankNpcControllerPath);
+
+            var roleMap = new (string fbxId, BankNpcRole role, string displayName, string greeting)[]
+            {
+                ("BankNPC_Receptionist", BankNpcRole.Receptionist, "Sophia Lane", "Welcome to Apex Civic Bank! I can guide you to our Loan Officer, Manager, or Cashier."),
+                ("BankNPC_LoanOfficer", BankNpcRole.LoanOfficer, "Evelyn Brooks", "Hello! Bring your project estimates—I review Land, Construction, and Equipment loans."),
+                ("BankNPC_Manager", BankNpcRole.BankManager, "Victor Sterling", "Good day. Speak with me to appeal rejected loans or review business expansion credit."),
+                ("BankNPC_Cashier", BankNpcRole.Cashier, "Daniel Choi", "At the teller counter! Ready to process EMI payments, prepayments, or statements.")
+            };
+
+            foreach (var (fbxId, role, npcName, greet) in roleMap)
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/CivilEmpire/Models/Characters/{fbxId}.fbx");
+                if (model == null) continue;
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                go.name = $"PFB_{fbxId}";
+                var anim = go.GetComponent<Animator>() ?? go.AddComponent<Animator>();
+                anim.runtimeAnimatorController = bankCtrl;
+                anim.applyRootMotion = false;
+
+                var col = go.AddComponent<CapsuleCollider>();
+                col.center = new Vector3(0f, 0.9f, 0f);
+                col.radius = 0.42f;
+                col.height = 1.8f;
+
+                var npc = go.AddComponent<CivilEmpire.Banking.BankStaffNpc>();
+                npc.Configure(role, npcName, "apex_civic", greet);
+
+                string outPath = $"Assets/CivilEmpire/Resources/Banking/PFB_{fbxId}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(go, outPath);
+                Object.DestroyImmediate(go);
+            }
+
+            foreach (string furn in new[] { "BankTellerCounter", "BankLoanDesk", "BankLobbyBooth" })
+            {
+                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/CivilEmpire/Models/Banking/{furn}.fbx");
+                if (fbx == null) continue;
+                var go = new GameObject($"PFB_{furn}");
+                var mod = (GameObject)PrefabUtility.InstantiatePrefab(fbx, go.transform);
+                mod.name = "Model";
+                var bc = go.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, 0.6f, 0f);
+                bc.size = new Vector3(2.8f, 1.2f, 1.2f);
+                PrefabUtility.SaveAsPrefabAsset(go, $"Assets/CivilEmpire/Resources/Banking/PFB_{furn}.prefab");
+                Object.DestroyImmediate(go);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[CharacterPipelineBuilder] Built Phase 9 Bank NPC Animator, 4 Humanoid Bank Staff prefabs & 3 Interior Furniture prefabs.");
+        }
+
+        private static AnimatorController BuildBankNpcAnimatorController(string clipSourceFbx, string outPath)
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<AnimatorController>(outPath);
+            if (existing != null) AssetDatabase.DeleteAsset(outPath);
+
+            var ctrl = AnimatorController.CreateAnimatorControllerAtPath(outPath);
+            ctrl.AddParameter("IsTalking", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("IsAtDesk", AnimatorControllerParameterType.Bool);
+
+            AnimationClip idleClip = FindClipBySuffix(clipSourceFbx, "Idle");
+            AnimationClip talkClip = FindClipBySuffix(clipSourceFbx, "Talk");
+            AnimationClip deskClip = FindClipBySuffix(clipSourceFbx, "DeskWork");
+
+            var sm = ctrl.layers[0].stateMachine;
+            var idleState = sm.AddState("Idle");
+            idleState.motion = idleClip;
+            sm.defaultState = idleState;
+
+            var talkState = sm.AddState("Talk");
+            talkState.motion = talkClip != null ? talkClip : idleClip;
+
+            var deskState = sm.AddState("DeskWork");
+            deskState.motion = deskClip != null ? deskClip : idleClip;
+
+            var toTalk = idleState.AddTransition(talkState);
+            toTalk.hasExitTime = false; toTalk.duration = 0.15f;
+            toTalk.AddCondition(AnimatorConditionMode.If, 0f, "IsTalking");
+
+            var fromTalk = talkState.AddTransition(idleState);
+            fromTalk.hasExitTime = false; fromTalk.duration = 0.18f;
+            fromTalk.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsTalking");
+
+            var toDesk = idleState.AddTransition(deskState);
+            toDesk.hasExitTime = false; toDesk.duration = 0.18f;
+            toDesk.AddCondition(AnimatorConditionMode.If, 0f, "IsAtDesk");
+
+            var fromDesk = deskState.AddTransition(idleState);
+            fromDesk.hasExitTime = false; fromDesk.duration = 0.15f;
+            fromDesk.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsAtDesk");
+
+            var deskToTalk = deskState.AddTransition(talkState);
+            deskToTalk.hasExitTime = false; deskToTalk.duration = 0.12f;
+            deskToTalk.AddCondition(AnimatorConditionMode.If, 0f, "IsTalking");
+
+            EditorUtility.SetDirty(ctrl);
+            AssetDatabase.SaveAssets();
+            return ctrl;
+        }
+
         public static void ConfigureHumanoidFbx(string fbxPath)
         {
             var imp = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
@@ -151,7 +274,9 @@ namespace CivilEmpire.Editor
             for (int i = 0; i < clips.Length; i++)
             {
                 string n = clips[i].name;
-                bool loop = n.EndsWith("Idle") || n.EndsWith("Walk") || n.EndsWith("Run") || n.EndsWith("Turn") || n.EndsWith("WorkHammer") || n.EndsWith("WorkInspect");
+                bool loop = n.EndsWith("Idle") || n.EndsWith("Walk") || n.EndsWith("Run") || n.EndsWith("Turn")
+                            || n.EndsWith("WorkHammer") || n.EndsWith("WorkInspect")
+                            || n.EndsWith("Talk") || n.EndsWith("DeskWork");
                 clips[i].loopTime = loop;
                 clips[i].loopPose = loop;
                 clips[i].lockRootRotation = true;

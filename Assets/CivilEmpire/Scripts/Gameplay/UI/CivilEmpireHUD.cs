@@ -83,11 +83,11 @@ namespace CivilEmpire.UI
         private ConstructionDashboardPanel _constructionDashboard;
         private WorkerMarketplaceDashboard _workerDashboard;
         private MarketMarketplacePanel _marketDashboard;
+        private FinancialBankingPanel _financialPanel;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
         private ArchitecturalDesignDocument _approvedDesign;
-        private string _selectedBankId = "apex_civic";
         private bool _drawerOpen;
 
         private void Awake()
@@ -403,6 +403,14 @@ namespace CivilEmpire.UI
                 _vehicles,
                 _land,
                 _economy,
+                SetStatusBanner,
+                RebuildActiveTab);
+
+            _financialPanel = new FinancialBankingPanel(
+                _banking,
+                _economy,
+                _properties,
+                _land,
                 SetStatusBanner,
                 RebuildActiveTab);
 
@@ -843,59 +851,23 @@ namespace CivilEmpire.UI
             });
         }
 
+        public FinancialBankingPanel FinancialDashboard => _financialPanel;
+
+        public void OpenBankNpcDialogue(CivilEmpire.Banking.BankStaffNpc npc)
+        {
+            if (npc == null) return;
+            OpenDrawerTab(ConsoleTab.Bank);
+            _financialPanel?.OpenForBankNpc(npc);
+        }
+
         private void BuildBankTab()
         {
-            _drawerHeaderText.text = "SIX FICTIONAL BANKS — LOANS & EMI SYSTEM";
-            var left = CreateColumn("BankList", 0.01f, 0.48f);
-            var right = CreateColumn("LoanActions", 0.50f, 0.99f);
-
-            if (_banking != null)
+            if (_financialPanel != null)
             {
-                foreach (var b in _banking.Banks)
-                {
-                    Color col = _selectedBankId == b.bankId ? new Color(0.20f, 0.48f, 0.68f) : new Color(0.17f, 0.21f, 0.27f);
-                    UIBuilderHelper.CreateButton($"Bank_{b.bankId}", left,
-                        $"{b.bankName} | APR {b.annualInterestRatePercent:F1}% | Min Credit {b.minCreditScore}", col, () =>
-                        {
-                            _selectedBankId = b.bankId;
-                            RebuildActiveTab();
-                        }, 15);
-                }
-
-                var selected = _banking.GetBank(_selectedBankId);
-                if (selected != null)
-                {
-                    double sampleEmi = EconomyMath.CalculateMonthlyEmi(50000, selected.annualInterestRatePercent, 24);
-                    UIBuilderHelper.CreateText("BankDetail", right,
-                        $"{selected.bankName}\nSpecialty: {selected.specialty}\nMax Loan: ${selected.maxLoanAmount:N0} | Max Tenor: {selected.maxTenorMonths} cycles\nSample $50k / 24m EMI: ${sampleEmi:N2}/cycle",
-                        16, Color.white);
-
-                    UIBuilderHelper.CreateButton("Take50k", right, "Borrow $50,000 (24 cycles)", new Color(0.16f, 0.54f, 0.30f), () =>
-                    {
-                        bool ok = _banking.TryTakeLoan(selected.bankId, 50000, Math.Min(24, selected.maxTenorMonths), out _, out string err);
-                        SetStatusBanner(ok ? $"$50,000 loan disbursed by {selected.bankName}!" : err);
-                        RebuildActiveTab();
-                    });
-                    UIBuilderHelper.CreateButton("Take120k", right, "Borrow $120,000 (36 cycles)", new Color(0.16f, 0.44f, 0.62f), () =>
-                    {
-                        bool ok = _banking.TryTakeLoan(selected.bankId, 120000, Math.Min(36, selected.maxTenorMonths), out _, out string err);
-                        SetStatusBanner(ok ? $"$120,000 loan disbursed by {selected.bankName}!" : err);
-                        RebuildActiveTab();
-                    });
-                }
-
-                foreach (var loan in _banking.ActiveLoans)
-                {
-                    if (loan.isClosed) continue;
-                    UIBuilderHelper.CreateButton($"Pay_{loan.loanId}", right,
-                        $"Pay Off {loan.bankName}: ${loan.remainingPrincipal:N0} ({loan.remainingMonths} EMIs left)",
-                        new Color(0.62f, 0.38f, 0.16f), () =>
-                        {
-                            _banking.TryPayOffLoan(loan.loanId);
-                            RebuildActiveTab();
-                        }, 15);
-                }
+                _financialPanel.BuildDashboard(_drawerContentRoot, _drawerHeaderText);
+                return;
             }
+            _drawerHeaderText.text = "FICTIONAL BANKING & FINANCIAL MANAGEMENT";
         }
 
         public MarketMarketplacePanel MarketDashboard => _marketDashboard;
