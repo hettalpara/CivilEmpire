@@ -119,6 +119,7 @@ namespace CivilEmpire.Construction
         public ConstructionExpenseLedger expenses;
         public ConstructionLifecycleStage currentLifecycleStage;
         public float stageProgress01;
+        public bool materialsAllocatedForCurrentStage;
         public bool[] completedStages = new bool[10];
         public bool safetyPpeEnforced = true;
         public float machineryMultiplier = 1.0f;

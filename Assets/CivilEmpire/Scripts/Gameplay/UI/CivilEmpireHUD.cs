@@ -82,12 +82,12 @@ namespace CivilEmpire.UI
         private ArchitectureEditorStudio _archStudio;
         private ConstructionDashboardPanel _constructionDashboard;
         private WorkerMarketplaceDashboard _workerDashboard;
+        private MarketMarketplacePanel _marketDashboard;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
         private ArchitecturalDesignDocument _approvedDesign;
         private string _selectedBankId = "apex_civic";
-        private string _selectedSupplierId = "civic_depot";
         private bool _drawerOpen;
 
         private void Awake()
@@ -113,6 +113,8 @@ namespace CivilEmpire.UI
             EventBus.Subscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
             EventBus.Subscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Subscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
+            EventBus.Subscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
+            EventBus.Subscribe<DeliveriesUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
             EventBus.Subscribe<ContractsUpdatedEvent>(OnContractsUpdated);
             EventBus.Subscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
             EventBus.Subscribe<RewardedAdResultEvent>(OnRewardedAdResult);
@@ -135,6 +137,8 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
             EventBus.Unsubscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Unsubscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
+            EventBus.Unsubscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
+            EventBus.Unsubscribe<DeliveriesUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
             EventBus.Unsubscribe<ContractsUpdatedEvent>(OnContractsUpdated);
             EventBus.Unsubscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
             EventBus.Unsubscribe<RewardedAdResultEvent>(OnRewardedAdResult);
@@ -143,6 +147,7 @@ namespace CivilEmpire.UI
         private void OnDestroy()
         {
             _workerDashboard?.Cleanup();
+            _marketDashboard?.Cleanup();
         }
 
         private void OnEconomyChanged(EconomyChangedEvent _) => RefreshTopBar();
@@ -158,6 +163,8 @@ namespace CivilEmpire.UI
         private void OnWorkersUpdated(WorkersUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnLoansUpdated(LoansUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnInventoryUpdated(InventoryUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnOrdersOrDeliveriesUpdated(OrdersUpdatedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Market) RebuildActiveTab(); }
+        private void OnOrdersOrDeliveriesUpdated(DeliveriesUpdatedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Market) RebuildActiveTab(); }
         private void OnContractsUpdated(ContractsUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnPropertiesUpdated(PropertiesUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnRewardedAdResult(RewardedAdResultEvent e) => SetStatusBanner(e.Message);
@@ -388,6 +395,14 @@ namespace CivilEmpire.UI
                 _land,
                 _economy,
                 _ads,
+                SetStatusBanner,
+                RebuildActiveTab);
+
+            _marketDashboard = new MarketMarketplacePanel(
+                _market,
+                _vehicles,
+                _land,
+                _economy,
                 SetStatusBanner,
                 RebuildActiveTab);
 
@@ -883,40 +898,16 @@ namespace CivilEmpire.UI
             }
         }
 
+        public MarketMarketplacePanel MarketDashboard => _marketDashboard;
+
         private void BuildMarketTab()
         {
-            _drawerHeaderText.text = "MATERIALS MARKETPLACE (11 MATERIALS & 4 SUPPLIERS)";
-            var left = CreateColumn("Suppliers", 0.01f, 0.32f);
-            var right = CreateColumn("Catalog", 0.34f, 0.99f);
-
-            if (_market != null)
+            if (_marketDashboard != null)
             {
-                foreach (var sup in _market.Suppliers)
-                {
-                    Color col = _selectedSupplierId == sup.supplierId ? new Color(0.20f, 0.48f, 0.68f) : new Color(0.17f, 0.21f, 0.27f);
-                    UIBuilderHelper.CreateButton($"Sup_{sup.supplierId}", left,
-                        $"{sup.name}\nRate x{sup.priceMultiplier:F2} (-{sup.bulkDiscountPercent}% @ {sup.bulkThresholdUnits}+)", col, () =>
-                        {
-                            _selectedSupplierId = sup.supplierId;
-                            RebuildActiveTab();
-                        }, 14);
-                }
-
-                foreach (var kv in _market.Catalog)
-                {
-                    var mat = kv.Key;
-                    int owned = _market.GetQuantity(mat);
-                    double quote20 = _market.QuotePrice(mat, 20, _selectedSupplierId);
-                    UIBuilderHelper.CreateButton($"Buy_{mat}", right,
-                        $"{mat} (Stock: {owned}) — Buy 20 {kv.Value.unitName} for ${quote20:N0}",
-                        new Color(0.18f, 0.32f, 0.44f), () =>
-                        {
-                            bool ok = _market.TryBuyMaterial(mat, 20, _selectedSupplierId);
-                            SetStatusBanner(ok ? $"Purchased 20 {mat}." : "Insufficient funds.");
-                            RebuildActiveTab();
-                        }, 15);
-                }
+                _marketDashboard.BuildDashboard(_drawerContentRoot, _drawerHeaderText);
+                return;
             }
+            _drawerHeaderText.text = "SUPPLIERS, MATERIALS, DELIVERIES, WAREHOUSE & EQUIPMENT MARKETPLACE";
         }
 
         private void BuildWorkersTab()

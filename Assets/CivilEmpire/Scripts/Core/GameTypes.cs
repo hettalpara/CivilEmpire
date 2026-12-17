@@ -131,7 +131,62 @@ namespace CivilEmpire.Core
         ConcreteMixer = 1,
         DumpTruck = 2,
         TowerCrane = 3,
-        Bulldozer = 4
+        Bulldozer = 4,
+        Forklift = 5,
+        RoadRoller = 6,
+        WaterTanker = 7,
+        ScaffoldingRig = 8,
+        Generator = 9
+    }
+
+    public enum MaterialCategory
+    {
+        BindersAndConcrete = 0,
+        Aggregates = 1,
+        StructuralMetals = 2,
+        Masonry = 3,
+        TimberAndBoards = 4,
+        GlazingAndAluminium = 5,
+        FlooringAndTiles = 6,
+        Electrical = 7,
+        Plumbing = 8,
+        FinishingPaints = 9
+    }
+
+    public enum MaterialQualityGrade
+    {
+        Economy = 0,
+        Standard = 1,
+        Premium = 2
+    }
+
+    public enum MarketplaceOrderStatus
+    {
+        Cart = 0,
+        Pending = 1,
+        Confirmed = 2,
+        Preparing = 3,
+        Dispatched = 4,
+        InTransit = 5,
+        Delivered = 6,
+        Cancelled = 7
+    }
+
+    public enum DeliveryVehicleClass
+    {
+        SmallPickupTruck = 0,
+        MediumCargoTruck = 1,
+        HeavyConstructionTruck = 2,
+        ConcreteMixerTruck = 3,
+        FlatbedSteelTransporter = 4
+    }
+
+    public enum EquipmentConditionState
+    {
+        Optimal = 0,
+        Good = 1,
+        NeedsMaintenance = 2,
+        UnderRepair = 3
     }
 
     public enum GraphicsTier

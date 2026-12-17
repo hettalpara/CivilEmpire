@@ -55,6 +55,10 @@ namespace CivilEmpire.Construction
                 {
                     data.inventory.Add(new ConstructionInventoryEntry { material = kv.Key, quantity = kv.Value });
                 }
+                var mData = market.ExportSystemSaveData();
+                var fleetSnap = FindAnyObjectByType<VehicleFleetManager>();
+                if (fleetSnap != null) mData.equipmentRecords = fleetSnap.ExportEquipmentRecords();
+                new MarketSaveService().Save(mData, $"{target}_market");
             }
 
             var workers = FindAnyObjectByType<WorkerManager>();
@@ -97,12 +101,22 @@ namespace CivilEmpire.Construction
             if (!_saveService.TryLoad(out var data, target)) return false;
 
             var market = FindAnyObjectByType<MaterialsMarketManager>();
-            if (market != null && data.inventory.Count > 0)
+            if (market != null)
             {
-                var stock = new Dictionary<MaterialType, int>();
-                for (int i = 0; i < data.inventory.Count; i++)
-                    stock[data.inventory[i].material] = data.inventory[i].quantity;
-                market.ApplyAuthoritativeInventory(stock);
+                if (new MarketSaveService().TryLoad(out var mData, $"{target}_market"))
+                {
+                    market.ApplySystemSaveData(mData);
+                    var fleetRestore = FindAnyObjectByType<VehicleFleetManager>();
+                    if (fleetRestore != null && mData.equipmentRecords != null && mData.equipmentRecords.Count > 0)
+                        fleetRestore.RestoreEquipmentRecords(mData.equipmentRecords);
+                }
+                else if (data.inventory.Count > 0)
+                {
+                    var stock = new Dictionary<MaterialType, int>();
+                    for (int i = 0; i < data.inventory.Count; i++)
+                        stock[data.inventory[i].material] = data.inventory[i].quantity;
+                    market.ApplyAuthoritativeInventory(stock);
+                }
             }
 
             var workers = FindAnyObjectByType<WorkerManager>();

@@ -49,6 +49,7 @@ namespace CivilEmpire.World
             EnsureSingleton<LandManager>("GameSystems");
             EnsureSingleton<BankingManager>("GameSystems");
             EnsureSingleton<MaterialsMarketManager>("GameSystems");
+            EnsureSingleton<DeliveryLogisticsController>("GameSystems");
             EnsureSingleton<WorkerManager>("GameSystems");
             EnsureSingleton<PermitInspectionManager>("GameSystems");
             EnsureSingleton<ConstructionProjectManager>("GameSystems");

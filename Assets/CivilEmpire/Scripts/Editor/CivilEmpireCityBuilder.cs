@@ -243,6 +243,8 @@ namespace CivilEmpire.Editor
                 AssetDatabase.CopyAsset($"{CityPrefabDir}/PFB_ScaffoldingTower.prefab", scDst);
             }
 
+            BuildPhase8MarketPrefabs();
+
             // Phase 4 Blender Land Plot Assets & Prefabs
             BuildLandPropPrefab("PFB_LandSaleBoard", "Assets/CivilEmpire/Models/Land/LandSaleBoard.fbx", pbrMap,
                 new BoxSpec(new Vector3(0f, 1.35f, 0f), new Vector3(2.1f, 2.7f, 0.4f)));
@@ -920,6 +922,80 @@ namespace CivilEmpire.Editor
             AssetDatabase.CopyAsset(archPath, resPath);
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        [MenuItem("CivilEmpire/Phase 8/Build Marketplace Vehicles & Material Prefabs")]
+        public static void BuildPhase8MarketPrefabs()
+        {
+            const string vehResDir = "Assets/CivilEmpire/Resources/Vehicles";
+            EnsureDir(CityPrefabDir);
+            EnsureDir(ConstrResPrefabDir);
+            EnsureDir(vehResDir);
+
+            var emptyMatMap = new Dictionary<string, Material>();
+
+            BuildConstrPropPair("PFB_GlassSheetRack", "Assets/CivilEmpire/Models/Construction/GlassSheetRack.fbx", emptyMatMap,
+                new BoxSpec(new Vector3(0f, 0.8f, 0f), new Vector3(1.2f, 1.6f, 2.2f)));
+            BuildConstrPropPair("PFB_TimberStack", "Assets/CivilEmpire/Models/Construction/TimberStack.fbx", emptyMatMap,
+                new BoxSpec(new Vector3(0f, 0.5f, 0f), new Vector3(1.4f, 1.0f, 2.4f)));
+            BuildConstrPropPair("PFB_TileBoxPallet", "Assets/CivilEmpire/Models/Construction/TileBoxPallet.fbx", emptyMatMap,
+                new BoxSpec(new Vector3(0f, 0.4f, 0f), new Vector3(1.3f, 0.8f, 1.3f)));
+            BuildConstrPropPair("PFB_CableReelRack", "Assets/CivilEmpire/Models/Construction/CableReelRack.fbx", emptyMatMap,
+                new BoxSpec(new Vector3(0f, 0.55f, 0f), new Vector3(1.2f, 1.1f, 1.4f)));
+            BuildConstrPropPair("PFB_PaintBucketPallet", "Assets/CivilEmpire/Models/Construction/PaintBucketPallet.fbx", emptyMatMap,
+                new BoxSpec(new Vector3(0f, 0.48f, 0f), new Vector3(1.25f, 0.96f, 1.25f)));
+
+            foreach (string existingProp in new[] { "PFB_RebarBundle", "PFB_MaterialPallet", "PFB_ConcretePipeStack", "PFB_ScaffoldingTower" })
+            {
+                string src = $"{CityPrefabDir}/{existingProp}.prefab";
+                string dst = $"{ConstrResPrefabDir}/{existingProp}.prefab";
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(src) != null)
+                {
+                    if (AssetDatabase.LoadAssetAtPath<GameObject>(dst) != null) AssetDatabase.DeleteAsset(dst);
+                    AssetDatabase.CopyAsset(src, dst);
+                }
+            }
+
+            var vehicles = new[]
+            {
+                ("PFB_PickupDeliveryTruck", "Assets/CivilEmpire/Models/Vehicles/PickupDeliveryTruck.fbx", new BoxSpec(new Vector3(0f, 0.95f, 0f), new Vector3(2.0f, 1.9f, 4.7f))),
+                ("PFB_CargoBoxTruck", "Assets/CivilEmpire/Models/Vehicles/CargoBoxTruck.fbx", new BoxSpec(new Vector3(0f, 1.55f, 0f), new Vector3(2.4f, 3.1f, 6.4f))),
+                ("PFB_HeavyFreightTruck", "Assets/CivilEmpire/Models/Vehicles/HeavyFreightTruck.fbx", new BoxSpec(new Vector3(0f, 1.5f, 0f), new Vector3(2.5f, 3.0f, 8.3f))),
+                ("PFB_FlatbedSteelTruck", "Assets/CivilEmpire/Models/Vehicles/FlatbedSteelTruck.fbx", new BoxSpec(new Vector3(0f, 1.3f, 0f), new Vector3(2.5f, 2.6f, 8.5f))),
+                ("PFB_Forklift", "Assets/CivilEmpire/Models/Vehicles/Forklift.fbx", new BoxSpec(new Vector3(0f, 1.15f, 0.2f), new Vector3(1.35f, 2.3f, 2.6f))),
+                ("PFB_RoadRoller", "Assets/CivilEmpire/Models/Vehicles/RoadRoller.fbx", new BoxSpec(new Vector3(0f, 1.45f, 0f), new Vector3(2.3f, 2.9f, 4.2f))),
+                ("PFB_WaterTanker", "Assets/CivilEmpire/Models/Vehicles/WaterTanker.fbx", new BoxSpec(new Vector3(0f, 1.45f, 0f), new Vector3(2.4f, 2.9f, 6.9f))),
+                ("PFB_SiteGenerator", "Assets/CivilEmpire/Models/Vehicles/SiteGenerator.fbx", new BoxSpec(new Vector3(0f, 0.75f, 0f), new Vector3(1.3f, 1.5f, 2.5f)))
+            };
+
+            foreach (var (pname, fbxPath, cSpec) in vehicles)
+            {
+                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (fbx == null) continue;
+                var root = new GameObject(pname);
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx, root.transform);
+                model.name = "Model";
+                AddBoxCol(root, cSpec.Center, cSpec.Size);
+
+                string cityPath = $"{CityPrefabDir}/{pname}.prefab";
+                string resPath = $"{vehResDir}/{pname}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(root, cityPath);
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(resPath) != null) AssetDatabase.DeleteAsset(resPath);
+                AssetDatabase.CopyAsset(cityPath, resPath);
+                Object.DestroyImmediate(root);
+            }
+
+            string mixerSrc = $"{CityPrefabDir}/PFB_ConcreteMixer.prefab";
+            string mixerDst = $"{vehResDir}/PFB_ConcreteMixer.prefab";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(mixerSrc) != null)
+            {
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(mixerDst) != null) AssetDatabase.DeleteAsset(mixerDst);
+                AssetDatabase.CopyAsset(mixerSrc, mixerDst);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[CivilEmpireCityBuilder] Built Phase 8 Marketplace Vehicle & Material Prefabs.");
         }
 
         private static GameObject BuildConstrPropPair(string prefabName, string fbxPath, Dictionary<string, Material> pbrMap, BoxSpec colliderSpec)

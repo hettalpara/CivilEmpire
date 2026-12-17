@@ -428,6 +428,7 @@ namespace CivilEmpire.Construction
                 expenses = Expenses,
                 currentLifecycleStage = CurrentLifecycleStage,
                 stageProgress01 = StageProgress01,
+                materialsAllocatedForCurrentStage = _materialsAllocatedForCurrentStage,
                 completedStages = (bool[])_completedStages.Clone(),
                 safetyPpeEnforced = SafetyPpeEnforced,
                 machineryMultiplier = _machineryMultiplier,
@@ -444,6 +445,7 @@ namespace CivilEmpire.Construction
             Expenses = rec.expenses ?? new ConstructionExpenseLedger();
             CurrentLifecycleStage = rec.currentLifecycleStage;
             StageProgress01 = Mathf.Clamp01(rec.stageProgress01);
+            _materialsAllocatedForCurrentStage = rec.materialsAllocatedForCurrentStage || StageProgress01 > 0.001f;
             if (rec.completedStages != null && rec.completedStages.Length == 10)
                 Array.Copy(rec.completedStages, _completedStages, 10);
             SafetyPpeEnforced = rec.safetyPpeEnforced;
@@ -523,7 +525,7 @@ namespace CivilEmpire.Construction
                 return true;
             }
 
-            if (market != null && !market.TryConsumeMaterials(req))
+            if (market != null && !market.TryConsumeMaterialsForSite(_plot != null ? _plot.PlotId : null, req, $"{CurrentLifecycleStage}"))
             {
                 var missing = new List<string>();
                 foreach (var kv in req)

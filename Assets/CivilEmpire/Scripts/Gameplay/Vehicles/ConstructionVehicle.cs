@@ -1,7 +1,9 @@
 using System;
 using CivilEmpire.Construction;
 using CivilEmpire.Core;
+using CivilEmpire.Economy;
 using CivilEmpire.Player;
+using CivilEmpire.Workers;
 using CivilEmpire.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -9,8 +11,9 @@ using UnityEngine.InputSystem;
 namespace CivilEmpire.Vehicles
 {
     /// <summary>
-    /// Drivable heavy construction machinery (Excavator, ConcreteMixer, DumpTruck, TowerCrane)
-    /// that physically drives around the city and boosts nearby active construction sites.
+    /// Drivable & rentable construction equipment (Excavator, Bulldozer, Crane, ConcreteMixer,
+    /// DumpTruck, Forklift, RoadRoller, WaterTanker, ScaffoldingRig, Generator) with condition,
+    /// durability, fuel consumption, operating cost, operator profession check & site boosts.
     /// </summary>
     public sealed class ConstructionVehicle : MonoBehaviour, IInteractable
     {
@@ -30,17 +33,47 @@ namespace CivilEmpire.Vehicles
         private float _workAnimTimer;
         private float _animPhase;
 
+        public string EquipmentId { get; private set; } = string.Empty;
         public VehicleType Type => vehicleType;
         public string DisplayName => displayName;
         public double PurchasePrice => purchasePrice;
         public double RentalRatePerTask => Math.Round(purchasePrice * 0.015, 0);
+        public double RentalRatePerDay => Math.Max(180.0, Math.Round(purchasePrice * 0.025, 0));
+        public float FuelConsumptionPerHour { get; private set; } = 14.5f;
+        public double OperatingCostPerUse { get; private set; } = 95.0;
+        public float Condition01 { get; private set; } = 1.0f;
+        public float Durability01 { get; private set; } = 1.0f;
+        public WorkerProfession RequiredProfession { get; private set; } = WorkerProfession.ExcavatorOperator;
+        public string AssignedPlotId { get; private set; } = string.Empty;
+        public bool IsRented { get; private set; }
+        public int RentalDaysRemaining { get; private set; }
         public bool IsOwned { get; private set; } = true;
         public bool IsWorkingTask => _workAnimTimer > 0f;
         public bool HasDriver => _driver != null;
+        public bool IsAvailable => !IsWorkingTask && Condition01 > 0.12f;
+
+        public EquipmentConditionState ConditionState => Condition01 switch
+        {
+            >= 0.80f => EquipmentConditionState.Optimal,
+            >= 0.45f => EquipmentConditionState.Good,
+            >= 0.12f => EquipmentConditionState.NeedsMaintenance,
+            _ => EquipmentConditionState.UnderRepair
+        };
 
         public string InteractionPrompt => HasDriver
             ? $"Exit {displayName}"
-            : (IsOwned ? $"Operate / Drive {displayName} (+{siteSpeedBoost * 100f:F0}% site speed)" : $"Rent/Buy {displayName} (${purchasePrice:N0})");
+            : (IsOwned || IsRented
+                ? $"Operate / Drive {displayName} (+{siteSpeedBoost * 100f:F0}% site speed)"
+                : $"Rent (${RentalRatePerDay:N0}/d) or Buy {displayName} (${purchasePrice:N0})");
+
+        private void Awake()
+        {
+            if (string.IsNullOrEmpty(EquipmentId))
+            {
+                EquipmentId = $"EQ-{vehicleType}-{displayName.Replace(" ", string.Empty).ToUpperInvariant()}";
+            }
+            ApplySpecsForType(vehicleType);
+        }
 
         public void Configure(VehicleType type, string title, double price, bool owned = true)
         {
@@ -48,7 +81,16 @@ namespace CivilEmpire.Vehicles
             displayName = title;
             purchasePrice = price;
             IsOwned = owned;
-            moveSpeed = type == VehicleType.TowerCrane ? 0f : (type == VehicleType.Excavator || type == VehicleType.Bulldozer ? 7.5f : 12.5f);
+            EquipmentId = $"EQ-{type}-{title.Replace(" ", string.Empty).ToUpperInvariant()}";
+            ApplySpecsForType(type);
+        }
+
+        private void ApplySpecsForType(VehicleType type)
+        {
+            moveSpeed = (type == VehicleType.TowerCrane || type == VehicleType.ScaffoldingRig || type == VehicleType.Generator)
+                ? 0f
+                : (type == VehicleType.Excavator || type == VehicleType.Bulldozer || type == VehicleType.RoadRoller ? 7.5f : 12.5f);
+
             siteSpeedBoost = type switch
             {
                 VehicleType.Excavator => 0.70f,
@@ -56,7 +98,36 @@ namespace CivilEmpire.Vehicles
                 VehicleType.DumpTruck => 0.50f,
                 VehicleType.TowerCrane => 0.95f,
                 VehicleType.Bulldozer => 0.70f,
-                _ => 0.50f
+                VehicleType.Forklift => 0.45f,
+                VehicleType.RoadRoller => 0.55f,
+                VehicleType.WaterTanker => 0.40f,
+                VehicleType.ScaffoldingRig => 0.50f,
+                VehicleType.Generator => 0.45f,
+                _ => 0.40f
+            };
+
+            FuelConsumptionPerHour = type switch
+            {
+                VehicleType.Excavator or VehicleType.Bulldozer => 18.5f,
+                VehicleType.ConcreteMixer or VehicleType.DumpTruck or VehicleType.WaterTanker => 15.0f,
+                VehicleType.TowerCrane or VehicleType.Generator => 9.5f,
+                VehicleType.RoadRoller => 13.0f,
+                VehicleType.Forklift => 6.5f,
+                VehicleType.ScaffoldingRig => 0f,
+                _ => 10f
+            };
+
+            OperatingCostPerUse = Math.Max(35.0, Math.Round(purchasePrice * 0.004 + FuelConsumptionPerHour * 2.5, 0));
+
+            RequiredProfession = type switch
+            {
+                VehicleType.Excavator or VehicleType.Bulldozer or VehicleType.RoadRoller => WorkerProfession.ExcavatorOperator,
+                VehicleType.TowerCrane => WorkerProfession.SteelFixer,
+                VehicleType.ConcreteMixer => WorkerProfession.Mason,
+                VehicleType.DumpTruck or VehicleType.WaterTanker or VehicleType.Forklift => WorkerProfession.GeneralLabourer,
+                VehicleType.ScaffoldingRig => WorkerProfession.Carpenter,
+                VehicleType.Generator => WorkerProfession.Electrician,
+                _ => WorkerProfession.SiteSupervisor
             };
         }
 
@@ -65,14 +136,20 @@ namespace CivilEmpire.Vehicles
             _workAnimTimer = Mathf.Max(_workAnimTimer, durationSeconds);
         }
 
-        public bool TryAssignAndOperateForSite(ConstructionSite site, CivilEmpire.Economy.PlayerEconomyManager economy, out string msg)
+        public bool TryAssignAndOperateForSite(ConstructionSite site, PlayerEconomyManager economy, out string msg)
         {
-            if (site == null)
+            if (site == null || site.Plot == null)
             {
                 msg = "No active construction site selected.";
                 return false;
             }
-            if (!IsOwned)
+            if (Condition01 < 0.12f)
+            {
+                msg = $"{displayName} requires maintenance before operation (Condition {Condition01 * 100f:F0}%).";
+                return false;
+            }
+
+            if (!IsOwned && !IsRented)
             {
                 double rental = RentalRatePerTask;
                 if (economy == null || !economy.TryDebit(rental, $"Equipment Rental: {displayName} ({site.Plot.PlotId})"))
@@ -82,29 +159,67 @@ namespace CivilEmpire.Vehicles
                 }
                 site.RecordProjectExpense(ConstructionExpenseCategory.EquipmentRental, rental);
             }
+            else if (OperatingCostPerUse > 0 && economy != null && economy.ActiveMode != GameModeType.FreeBuild)
+            {
+                if (!economy.TryDebit(OperatingCostPerUse, $"Equipment Fuel/Op: {displayName}"))
+                {
+                    msg = $"Insufficient funds for operating/fuel cost (${OperatingCostPerUse:N0}).";
+                    return false;
+                }
+                site.RecordProjectExpense(ConstructionExpenseCategory.EquipmentRental, OperatingCostPerUse);
+            }
+
+            AssignedPlotId = site.Plot.PlotId;
+            Condition01 = Mathf.Max(0.05f, Condition01 - 0.04f);
+            Durability01 = Mathf.Max(0.15f, Durability01 - 0.015f);
             TriggerTaskAnimation(15f);
-            site.SetMachineryMultiplier(Mathf.Max(site.MachineryMultiplier, 1.0f + siteSpeedBoost));
-            msg = $"{displayName} operating on {site.Plot.PlotId} (+{siteSpeedBoost * 100f:F0}% speed boost)!";
+
+            var workers = FindAnyObjectByType<WorkerManager>();
+            bool hasCertifiedOp = workers != null &&
+                                  workers.GetAssignedWorkersForPlot(site.Plot.PlotId)
+                                      .Exists(w => w.profession == RequiredProfession || w.profession == WorkerProfession.SiteSupervisor);
+            float effectiveBoost = hasCertifiedOp ? siteSpeedBoost : siteSpeedBoost * 0.65f;
+            site.SetMachineryMultiplier(Mathf.Max(site.MachineryMultiplier, 1.0f + effectiveBoost));
+
+            msg = hasCertifiedOp
+                ? $"{displayName} operating with {RequiredProfession} (+{effectiveBoost * 100f:F0}% speed boost)!"
+                : $"{displayName} operating (+{effectiveBoost * 100f:F0}% boost — assign {RequiredProfession} for full speed)!";
             return true;
         }
 
         public void SetOwned(bool owned) => IsOwned = owned;
+
+        public void SetRentalState(bool rented, int days, string plotId)
+        {
+            IsRented = rented;
+            RentalDaysRemaining = Math.Max(0, days);
+            AssignedPlotId = rented ? (plotId ?? string.Empty) : string.Empty;
+        }
+
+        public void AssignToPlot(string plotId) => AssignedPlotId = plotId ?? string.Empty;
+
+        public void RestoreCondition(float condition, float durability)
+        {
+            Condition01 = Mathf.Clamp01(condition);
+            Durability01 = Mathf.Clamp01(durability);
+        }
+
+        public void RepairFully()
+        {
+            Condition01 = 1.0f;
+            Durability01 = Mathf.Min(1.0f, Durability01 + 0.25f);
+        }
+
         public void SetVirtualDriveInput(Vector2 input) => _virtualInput = input;
 
         public void Interact(GameObject interactor)
         {
-            if (!IsOwned) return;
+            if (!IsOwned && !IsRented) return;
             var pc = interactor != null ? interactor.GetComponent<PlayerController>() : null;
             if (pc == null) return;
 
-            if (_driver == null)
-            {
-                Mount(pc);
-            }
-            else if (_driver == pc)
-            {
-                Dismount();
-            }
+            if (_driver == null) Mount(pc);
+            else if (_driver == pc) Dismount();
         }
 
         public void Mount(PlayerController pc)
@@ -129,7 +244,7 @@ namespace CivilEmpire.Vehicles
 
         private void Update()
         {
-            if (_driver != null && vehicleType != VehicleType.TowerCrane)
+            if (_driver != null && moveSpeed > 0.01f)
             {
                 Vector2 input = _virtualInput;
                 if (Keyboard.current != null)
@@ -182,14 +297,15 @@ namespace CivilEmpire.Vehicles
 
         private void ApplyMachineryBoostToNearbySites()
         {
-            if (!IsOwned) return;
+            if (!IsOwned && !IsRented) return;
             var sites = FindObjectsByType<ConstructionSite>(FindObjectsSortMode.None);
             for (int i = 0; i < sites.Length; i++)
             {
                 float d = Vector3.Distance(transform.position, sites[i].transform.position);
-                if (d <= boostRadiusMeters)
+                if (d <= boostRadiusMeters ||
+                    (sites[i].Plot != null && sites[i].Plot.PlotId == AssignedPlotId))
                 {
-                    sites[i].SetMachineryMultiplier(1.0f + siteSpeedBoost);
+                    sites[i].SetMachineryMultiplier(Mathf.Max(sites[i].MachineryMultiplier, 1.0f + siteSpeedBoost));
                 }
             }
         }
