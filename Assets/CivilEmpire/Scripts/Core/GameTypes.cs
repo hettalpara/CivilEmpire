@@ -46,6 +46,31 @@ namespace CivilEmpire.Core
         Finishing = 9
     }
 
+    public enum ConstructionLifecycleStage
+    {
+        SitePreparation = 0,
+        Excavation = 1,
+        Foundation = 2,
+        StructuralFramework = 3,
+        Brickwork = 4,
+        Roofing = 5,
+        ElectricalAndPlumbing = 6,
+        Plastering = 7,
+        Finishing = 8,
+        InspectionAndCompletion = 9
+    }
+
+    public enum ConstructionProjectStatus
+    {
+        NotStarted = 0,
+        Active = 1,
+        Paused = 2,
+        BlockedByInspection = 3,
+        BlockedBySafety = 4,
+        BlockedByMaterials = 5,
+        Completed = 6
+    }
+
     public enum MaterialType
     {
         Cement = 0,
@@ -58,7 +83,8 @@ namespace CivilEmpire.Core
         Tiles = 7,
         Pipes = 8,
         Wires = 9,
-        Paint = 10
+        Paint = 10,
+        Concrete = 11
     }
 
     public enum WorkerProfession
@@ -78,7 +104,8 @@ namespace CivilEmpire.Core
         Excavator = 0,
         ConcreteMixer = 1,
         DumpTruck = 2,
-        TowerCrane = 3
+        TowerCrane = 3,
+        Bulldozer = 4
     }
 
     public enum GraphicsTier

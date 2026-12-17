@@ -44,7 +44,7 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.IsNotNull(economy);
             Assert.GreaterOrEqual(land.Plots.Count, 9);
             Assert.AreEqual(6, bank.Banks.Count);
-            Assert.AreEqual(11, market.Catalog.Count);
+            Assert.AreEqual(12, market.Catalog.Count);
             Assert.AreEqual(4, workers.UnlockedSlots);
 
             // Unlock 5th slot via Rewarded Ad bridge
@@ -54,7 +54,7 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.AreEqual(5, workers.UnlockedSlots);
 
             // Take a loan from Apex Civic Bank
-            Assert.IsTrue(bank.TryTakeLoan("apex_civic", 100_000, 24, out var loan, out _));
+            Assert.IsTrue(bank.TryTakeLoan("apex_civic", 150_000, 24, out var loan, out _));
             Assert.IsNotNull(loan);
 
             // Buy residential plot
@@ -62,7 +62,7 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.IsTrue(land.TryPurchasePlot(plot));
             Assert.IsTrue(plot.IsOwned);
 
-            // Buy sufficient quantities of all 11 materials for a 2-floor residential build
+            // Buy sufficient quantities of all 12 materials for a 2-floor residential build
             foreach (MaterialType mat in System.Enum.GetValues(typeof(MaterialType)))
             {
                 Assert.IsTrue(market.TryBuyMaterial(mat, 120), $"Failed buying material {mat}");

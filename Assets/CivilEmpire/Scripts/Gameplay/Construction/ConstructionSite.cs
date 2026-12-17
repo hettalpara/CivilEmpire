@@ -27,8 +27,12 @@ namespace CivilEmpire.Construction
     }
 
     /// <summary>
-    /// Executes all 10 realistic 3D construction stages on a LandPlot from an approved FloorPlanBlueprint,
-    /// consuming real materials, spawning structural geometry per stage, and gating on inspections.
+    /// Full Phase 6 Construction Site Lifecycle Manager:
+    /// - Enforces Ownership + Approved Design + Granted Permit
+    /// - Executes 10 realistic stages (Site Preparation -> Inspection & Completion)
+    /// - Consumes real inventory including Concrete cleanly (zero negative stock)
+    /// - Evolves 3D building visuals continuously in real time
+    /// - Tracks Quality, Worker Safety PPE, Budget Expenses, Pause/Resume & Save/Restore
     /// </summary>
     [RequireComponent(typeof(LandPlot))]
     public sealed class ConstructionSite : MonoBehaviour
@@ -40,28 +44,66 @@ namespace CivilEmpire.Construction
         [SerializeField] private PermitInspectionManager permits;
 
         [Header("Site Settings")]
-        [SerializeField] private float baseWorkSecondsPerStage = 12f;
+        [SerializeField] private float baseWorkSecondsPerStage = 10f;
+        [SerializeField] private bool strictSafetyEnforcement = true;
 
         private LandPlot _plot;
         private GameObject _structureRoot;
         private FloorPlanBlueprint _activeBlueprint;
+        private ArchitecturalDesignDocument _activeDesign;
         private bool _materialsAllocatedForCurrentStage;
         private float _machineryMultiplier = 1.0f;
-
-        private readonly Dictionary<string, Material> _stageMaterials = new();
+        private readonly bool[] _completedStages = new bool[10];
 
         public LandPlot Plot => _plot;
         public FloorPlanBlueprint ActiveBlueprint => _activeBlueprint;
+        public ArchitecturalDesignDocument ActiveDesign => _activeDesign;
+        public ConstructionProjectMetadata ProjectMetadata { get; private set; }
+        public ConstructionExpenseLedger Expenses { get; private set; } = new();
+        public ConstructionQualityReport LatestQualityReport { get; private set; }
+
         public bool HasStarted { get; private set; }
+        public bool IsPaused { get; private set; }
         public bool IsConstructionComplete { get; private set; }
-        public ConstructionStageType CurrentStage { get; private set; } = ConstructionStageType.Excavation;
+        public bool SafetyPpeEnforced { get; private set; } = true;
+
+        public ConstructionLifecycleStage CurrentLifecycleStage { get; private set; } = ConstructionLifecycleStage.SitePreparation;
+        public ConstructionStageType CurrentStage => MapToLegacyStage(CurrentLifecycleStage);
         public float StageProgress01 { get; private set; }
-        public double MaterialCostSpent { get; private set; }
+        public double MaterialCostSpent => Expenses.materialPurchasesCost;
         public float MachineryMultiplier => _machineryMultiplier;
+        public bool[] CompletedStages => _completedStages;
+
+        public float TotalCompletion01
+        {
+            get
+            {
+                if (!HasStarted) return 0f;
+                if (IsConstructionComplete) return 1f;
+                return Mathf.Clamp01(((int)CurrentLifecycleStage + StageProgress01) / 10f);
+            }
+        }
+
+        public float EstimatedRemainingSeconds
+        {
+            get
+            {
+                if (!HasStarted || IsConstructionComplete) return 0f;
+                float mult = _machineryMultiplier * (workers != null ? workers.GetSiteLaborMultiplier(_plot.PlotId, CurrentStage) : 1f);
+                float rate = Mathf.Max(0.25f, mult);
+                float remainingStages = (9 - (int)CurrentLifecycleStage) + (1f - StageProgress01);
+                return Mathf.Round((remainingStages * baseWorkSecondsPerStage) / rate);
+            }
+        }
 
         private void Awake()
         {
             _plot = GetComponent<LandPlot>();
+            ResolveDeps();
+        }
+
+        private void ResolveDeps()
+        {
             if (economy == null) economy = FindAnyObjectByType<PlayerEconomyManager>();
             if (market == null) market = FindAnyObjectByType<MaterialsMarketManager>();
             if (workers == null) workers = FindAnyObjectByType<WorkerManager>();
@@ -73,8 +115,69 @@ namespace CivilEmpire.Construction
             _machineryMultiplier = Mathf.Clamp(multiplier, 1.0f, 3.5f);
         }
 
+        public void SetSafetyPpeEnforced(bool enabled)
+        {
+            SafetyPpeEnforced = enabled;
+            RunQualityAndSafetyCheck();
+        }
+
+        public void PauseProject()
+        {
+            if (!HasStarted || IsConstructionComplete) return;
+            IsPaused = true;
+            if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.Paused;
+            EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
+        }
+
+        public void ResumeProject()
+        {
+            if (!HasStarted || IsConstructionComplete) return;
+            IsPaused = false;
+            if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.Active;
+            EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
+        }
+
+        /// <summary>
+        /// Phase 6 entry point: requires owned land + approved ArchitecturalDesignDocument + granted Building Permit.
+        /// </summary>
+        public bool TryStartFromApprovedDesign(ArchitecturalDesignDocument design, out string message)
+        {
+            ResolveDeps();
+            if (design == null)
+            {
+                message = "No architectural design provided.";
+                return false;
+            }
+            if (economy == null || economy.ActiveMode != GameModeType.FreeBuild)
+            {
+                var landMgr = FindAnyObjectByType<LandManager>();
+                string playerId = landMgr != null ? landMgr.LocalPlayerId : "local-player";
+                if (!_plot.IsOwned || !_plot.IsOwnedBy(playerId))
+                {
+                    message = $"Ownership required: you do not own {_plot.PlotId}.";
+                    return false;
+                }
+                if (design.status != ArchDesignStatus.Approved)
+                {
+                    message = $"Design '{design.buildingName}' must be Approved before starting construction (Current: {design.status}).";
+                    return false;
+                }
+                var compliance = permits != null ? permits.GetRecord(_plot.PlotId) : null;
+                if (compliance == null || compliance.permitStatus != PermitStatus.Approved)
+                {
+                    message = "Approved Government Building Permit required before site preparation.";
+                    return false;
+                }
+            }
+
+            _activeDesign = design.DeepClone();
+            return InitializeStartedProject(_activeDesign.ToFloorPlanBlueprint(), _activeDesign, out message);
+        }
+
+        // Backward-compatible overload used by Phase 1-3 & ConstructionGameplayTests
         public bool TryStartProject(FloorPlanBlueprint blueprint, out string message)
         {
+            ResolveDeps();
             message = string.Empty;
             if (blueprint == null)
             {
@@ -104,43 +207,76 @@ namespace CivilEmpire.Construction
                 }
             }
 
-            _activeBlueprint = blueprint;
-            HasStarted = true;
-            IsConstructionComplete = false;
-            CurrentStage = ConstructionStageType.Excavation;
-            StageProgress01 = 0f;
-            MaterialCostSpent = 0;
-            _materialsAllocatedForCurrentStage = false;
+            _activeDesign = ProgressiveConstructionVisualizer.ResolveDesign(_activeDesign, blueprint, _plot.PlotId);
+            return InitializeStartedProject(blueprint, _activeDesign, out message);
+        }
 
-            if (_structureRoot != null) Destroy(_structureRoot);
+        private bool InitializeStartedProject(FloorPlanBlueprint bp, ArchitecturalDesignDocument design, out string message)
+        {
+            _activeBlueprint = bp;
+            _activeDesign = design;
+            HasStarted = true;
+            IsPaused = false;
+            IsConstructionComplete = false;
+            CurrentLifecycleStage = ConstructionLifecycleStage.SitePreparation;
+            StageProgress01 = 0f;
+            _materialsAllocatedForCurrentStage = false;
+            Array.Clear(_completedStages, 0, _completedStages.Length);
+            Expenses = new ConstructionExpenseLedger();
+
+            var landMgr = FindAnyObjectByType<LandManager>();
+            ProjectMetadata = new ConstructionProjectMetadata
+            {
+                projectId = $"PRJ-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
+                ownerId = landMgr != null ? landMgr.LocalPlayerId : "local-player",
+                plotId = _plot.PlotId,
+                buildingId = _activeDesign.buildingId,
+                projectName = _activeDesign.buildingName,
+                buildingType = _plot.Zone,
+                floors = _activeDesign.FloorCount,
+                constructionBudget = _activeDesign.EstimateConstructionCost(),
+                status = ConstructionProjectStatus.Active,
+                startDateUtc = DateTime.UtcNow.ToString("O"),
+                isPaused = false,
+                completionPercentage = 0f,
+                baseSecondsPerStage = baseWorkSecondsPerStage
+            };
+
+            if (_structureRoot != null) DestroyImmediate(_structureRoot);
             _structureRoot = new GameObject("ConstructedBuilding");
             _structureRoot.transform.SetParent(transform, false);
 
             var previewer = GetComponent<Blueprint3DPreviewer>();
             if (previewer != null) previewer.ClearPreview();
 
+            RunQualityAndSafetyCheck();
             TryAllocateMaterialsForCurrentStage(out _);
+            RebuildRealTimeVisuals();
+
             EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
-            message = "Construction started: Stage 1 (Excavation).";
+            message = $"Project {ProjectMetadata.projectId} started: Stage 1 (Site Preparation).";
             return true;
         }
 
         private void Update()
         {
-            if (!HasStarted || IsConstructionComplete) return;
+            if (!HasStarted || IsConstructionComplete || IsPaused) return;
 
             if (!_materialsAllocatedForCurrentStage)
             {
-                if (!TryAllocateMaterialsForCurrentStage(out _)) return;
+                if (!TryAllocateMaterialsForCurrentStage(out _))
+                {
+                    if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.BlockedByMaterials;
+                    return;
+                }
             }
 
-            // NPC workers automatically advance the active stage
             if (workers != null)
             {
                 float workerMult = workers.GetSiteLaborMultiplier(_plot.PlotId, CurrentStage);
                 if (workerMult > 1.01f)
                 {
-                    float autoDelta = (Time.deltaTime / baseWorkSecondsPerStage) * (workerMult - 1.0f) * _machineryMultiplier;
+                    float autoDelta = (Time.deltaTime / Mathf.Max(2f, baseWorkSecondsPerStage)) * (workerMult - 1.0f) * _machineryMultiplier;
                     AdvanceWork(autoDelta);
                 }
             }
@@ -154,28 +290,181 @@ namespace CivilEmpire.Construction
                 statusMessage = "Start construction project on this plot first.";
                 return false;
             }
+            if (IsPaused)
+            {
+                statusMessage = "Construction is currently paused. Resume project to continue work.";
+                return false;
+            }
             if (IsConstructionComplete)
             {
                 statusMessage = "Building already completed.";
                 return false;
             }
 
+            var qc = RunQualityAndSafetyCheck();
+            if (!qc.IsSafeToProceed)
+            {
+                if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.BlockedBySafety;
+                statusMessage = qc.summary;
+                return false;
+            }
+
             if (IsBlockedByInspection(out string gateMsg))
             {
+                if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.BlockedByInspection;
                 statusMessage = gateMsg;
                 return false;
             }
 
             if (!_materialsAllocatedForCurrentStage && !TryAllocateMaterialsForCurrentStage(out string matMsg))
             {
+                if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.BlockedByMaterials;
                 statusMessage = matMsg;
                 return false;
             }
 
+            if (ProjectMetadata != null) ProjectMetadata.status = ConstructionProjectStatus.Active;
             float boost = _machineryMultiplier * (workers != null ? workers.GetSiteLaborMultiplier(_plot.PlotId, CurrentStage) : 1f);
             AdvanceWork(workFraction * boost);
-            statusMessage = $"Stage {CurrentStage}: {StageProgress01 * 100f:F0}%";
+            statusMessage = $"Stage {(int)CurrentLifecycleStage + 1}/10 ({CurrentLifecycleStage}): {StageProgress01 * 100f:F0}%";
             return true;
+        }
+
+        public ConstructionQualityReport RunQualityAndSafetyCheck()
+        {
+            bool hasCrew = workers != null && workers.GetSiteLaborMultiplier(_plot.PlotId, CurrentStage) > 1.01f;
+            LatestQualityReport = ConstructionQualityService.Evaluate(
+                CurrentLifecycleStage,
+                StageProgress01,
+                _completedStages,
+                _activeDesign,
+                SafetyPpeEnforced,
+                hasCrew,
+                strictSafetyEnforcement);
+
+            if (permits != null && _plot != null)
+            {
+                permits.GetRecord(_plot.PlotId).structuralQualityScore01 = LatestQualityReport.overallQualityScore01;
+            }
+            return LatestQualityReport;
+        }
+
+        public void RecordProjectExpense(ConstructionExpenseCategory category, double amount, string paymentKey = null)
+        {
+            Expenses ??= new ConstructionExpenseLedger();
+            Expenses.RecordCost(category, amount, paymentKey);
+        }
+
+        public Dictionary<MaterialType, int> GetStageMaterialRequirements(ConstructionLifecycleStage stage)
+        {
+            double builtArea = _activeDesign != null ? Math.Max(20.0, _activeDesign.TotalBuiltUpAreaSqm) : 64.0;
+            // Keep per-stage unit counts proportional & bounded so standard starter supply (120 units) covers all 10 stages cleanly
+            float scale = Mathf.Clamp((float)(builtArea / 140.0), 0.75f, 2.2f);
+            var req = new Dictionary<MaterialType, int>();
+
+            switch (stage)
+            {
+                case ConstructionLifecycleStage.SitePreparation:
+                    req[MaterialType.Wood] = Mathf.CeilToInt(2 * scale);
+                    break;
+                case ConstructionLifecycleStage.Excavation:
+                    req[MaterialType.Wood] = Mathf.CeilToInt(2 * scale);
+                    break;
+                case ConstructionLifecycleStage.Foundation:
+                    req[MaterialType.Concrete] = Mathf.CeilToInt(8 * scale);
+                    req[MaterialType.Cement] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Sand] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Aggregate] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Steel] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Wood] = Mathf.CeilToInt(4 * scale);
+                    break;
+                case ConstructionLifecycleStage.StructuralFramework:
+                    req[MaterialType.Concrete] = Mathf.CeilToInt(10 * scale);
+                    req[MaterialType.Steel] = Mathf.CeilToInt(10 * scale);
+                    req[MaterialType.Cement] = Mathf.CeilToInt(8 * scale);
+                    req[MaterialType.Sand] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Aggregate] = Mathf.CeilToInt(8 * scale);
+                    break;
+                case ConstructionLifecycleStage.Brickwork:
+                    req[MaterialType.Bricks] = Mathf.CeilToInt(12 * scale);
+                    req[MaterialType.Cement] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Sand] = Mathf.CeilToInt(4 * scale);
+                    break;
+                case ConstructionLifecycleStage.Roofing:
+                    req[MaterialType.Concrete] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Wood] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Tiles] = Mathf.CeilToInt(6 * scale);
+                    break;
+                case ConstructionLifecycleStage.ElectricalAndPlumbing:
+                    req[MaterialType.Pipes] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Wires] = Mathf.CeilToInt(6 * scale);
+                    break;
+                case ConstructionLifecycleStage.Plastering:
+                    req[MaterialType.Cement] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Sand] = Mathf.CeilToInt(4 * scale);
+                    break;
+                case ConstructionLifecycleStage.Finishing:
+                    req[MaterialType.Tiles] = Mathf.CeilToInt(6 * scale);
+                    req[MaterialType.Paint] = Mathf.CeilToInt(5 * scale);
+                    req[MaterialType.Glass] = Mathf.CeilToInt(4 * scale);
+                    req[MaterialType.Wood] = Mathf.CeilToInt(3 * scale);
+                    break;
+                case ConstructionLifecycleStage.InspectionAndCompletion:
+                    break;
+            }
+            return req;
+        }
+
+        public ConstructionProjectSaveRecord ExportSaveRecord()
+        {
+            if (ProjectMetadata != null)
+            {
+                ProjectMetadata.isPaused = IsPaused;
+                ProjectMetadata.completionPercentage = TotalCompletion01 * 100f;
+            }
+            return new ConstructionProjectSaveRecord
+            {
+                metadata = ProjectMetadata,
+                expenses = Expenses,
+                currentLifecycleStage = CurrentLifecycleStage,
+                stageProgress01 = StageProgress01,
+                completedStages = (bool[])_completedStages.Clone(),
+                safetyPpeEnforced = SafetyPpeEnforced,
+                machineryMultiplier = _machineryMultiplier,
+                designDocument = _activeDesign,
+                fallbackBlueprint = _activeBlueprint,
+                qualityReport = LatestQualityReport
+            };
+        }
+
+        public void ApplySaveRecord(ConstructionProjectSaveRecord rec)
+        {
+            if (rec == null || rec.metadata == null) return;
+            ProjectMetadata = rec.metadata;
+            Expenses = rec.expenses ?? new ConstructionExpenseLedger();
+            CurrentLifecycleStage = rec.currentLifecycleStage;
+            StageProgress01 = Mathf.Clamp01(rec.stageProgress01);
+            if (rec.completedStages != null && rec.completedStages.Length == 10)
+                Array.Copy(rec.completedStages, _completedStages, 10);
+            SafetyPpeEnforced = rec.safetyPpeEnforced;
+            _machineryMultiplier = Mathf.Clamp(rec.machineryMultiplier, 1f, 3.5f);
+            _activeDesign = rec.designDocument;
+            _activeBlueprint = rec.fallbackBlueprint ?? _activeDesign?.ToFloorPlanBlueprint();
+            IsPaused = rec.metadata.isPaused;
+            IsConstructionComplete = rec.metadata.status == ConstructionProjectStatus.Completed;
+            HasStarted = rec.metadata.status != ConstructionProjectStatus.NotStarted;
+            LatestQualityReport = rec.qualityReport;
+
+            if (HasStarted)
+            {
+                if (_structureRoot == null)
+                {
+                    _structureRoot = new GameObject("ConstructedBuilding");
+                    _structureRoot.transform.SetParent(transform, false);
+                }
+                RebuildRealTimeVisuals();
+            }
+            EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, IsConstructionComplete));
         }
 
         public void ApplySyncedStageState(ConstructionStageType stage, float progress01, bool completed)
@@ -184,6 +473,7 @@ namespace CivilEmpire.Construction
             {
                 _activeBlueprint = new FloorPlanBlueprint();
                 _activeBlueprint.GenerateStarterLayout(_plot.Zone, 2);
+                _activeDesign = ProgressiveConstructionVisualizer.ResolveDesign(null, _activeBlueprint, _plot.PlotId);
                 HasStarted = true;
                 if (_structureRoot == null)
                 {
@@ -192,19 +482,16 @@ namespace CivilEmpire.Construction
                 }
             }
 
-            while ((int)CurrentStage < (int)stage && !IsConstructionComplete)
-            {
-                SpawnGeometryForStage(CurrentStage);
-                CurrentStage = (ConstructionStageType)((int)CurrentStage + 1);
-            }
-
+            CurrentLifecycleStage = (ConstructionLifecycleStage)Mathf.Clamp((int)stage, 0, 9);
+            for (int i = 0; i < (int)CurrentLifecycleStage; i++) _completedStages[i] = true;
             StageProgress01 = Mathf.Clamp01(progress01);
-            if (completed && !IsConstructionComplete)
+            if (completed)
             {
-                SpawnGeometryForStage(CurrentStage);
+                for (int i = 0; i < 10; i++) _completedStages[i] = true;
                 IsConstructionComplete = true;
                 StageProgress01 = 1f;
             }
+            RebuildRealTimeVisuals();
             EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, IsConstructionComplete));
         }
 
@@ -215,9 +502,10 @@ namespace CivilEmpire.Construction
             if (permits == null) return false;
 
             var rec = permits.GetRecord(_plot.PlotId);
-            if (CurrentStage == ConstructionStageType.Plumbing && rec.inspectionStatus < InspectionStatus.StructuralPassed)
+            if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.ElectricalAndPlumbing &&
+                rec.inspectionStatus < InspectionStatus.StructuralPassed)
             {
-                gateMessage = "Structural Inspection required after Slabs before Plumbing!";
+                gateMessage = "Structural Inspection required after Structural Framework before Electrical & Plumbing!";
                 return true;
             }
             return false;
@@ -226,9 +514,15 @@ namespace CivilEmpire.Construction
         private bool TryAllocateMaterialsForCurrentStage(out string missingMessage)
         {
             missingMessage = string.Empty;
-            if (_activeBlueprint == null) return false;
+            if (_activeDesign == null && _activeBlueprint == null) return false;
 
-            var req = _activeBlueprint.GetStageMaterialRequirements(CurrentStage);
+            var req = GetStageMaterialRequirements(CurrentLifecycleStage);
+            if (req.Count == 0)
+            {
+                _materialsAllocatedForCurrentStage = true;
+                return true;
+            }
+
             if (market != null && !market.TryConsumeMaterials(req))
             {
                 var missing = new List<string>();
@@ -243,10 +537,9 @@ namespace CivilEmpire.Construction
 
             if (market != null)
             {
-                foreach (var kv in req)
-                {
-                    MaterialCostSpent += market.QuotePrice(kv.Key, kv.Value);
-                }
+                double cost = 0;
+                foreach (var kv in req) cost += market.QuotePrice(kv.Key, kv.Value);
+                Expenses.RecordCost(ConstructionExpenseCategory.Materials, cost, $"MAT-{_plot.PlotId}-{CurrentLifecycleStage}");
             }
 
             _materialsAllocatedForCurrentStage = true;
@@ -258,161 +551,82 @@ namespace CivilEmpire.Construction
             if (IsBlockedByInspection(out _)) return;
 
             StageProgress01 = Mathf.Clamp01(StageProgress01 + Mathf.Max(0f, delta01));
+            if (ProjectMetadata != null) ProjectMetadata.completionPercentage = TotalCompletion01 * 100f;
+
             if (StageProgress01 >= 1f)
             {
                 CompleteCurrentStage();
             }
             else
             {
+                RebuildRealTimeVisuals();
                 EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
             }
         }
 
         private void CompleteCurrentStage()
         {
-            SpawnGeometryForStage(CurrentStage);
+            _completedStages[(int)CurrentLifecycleStage] = true;
             if (workers != null) workers.AwardSiteWorkersXp(_plot.PlotId, 35);
             if (economy != null) economy.AddPlayerXp(60);
 
-            if (CurrentStage == ConstructionStageType.Finishing)
+            if (CurrentLifecycleStage == ConstructionLifecycleStage.InspectionAndCompletion)
             {
                 IsConstructionComplete = true;
                 StageProgress01 = 1f;
+                if (ProjectMetadata != null)
+                {
+                    ProjectMetadata.status = ConstructionProjectStatus.Completed;
+                    ProjectMetadata.completionPercentage = 100f;
+                }
+                RebuildRealTimeVisuals();
+                RunQualityAndSafetyCheck();
+
                 if (economy != null)
                 {
                     float quality = permits != null ? permits.GetRecord(_plot.PlotId).structuralQualityScore01 : 0.9f;
-                    double val = EconomyMath.CalculatePropertyMarketValue(_plot.LandPrice, MaterialCostSpent, _activeBlueprint.floors, _plot.Zone, quality);
+                    int floors = _activeDesign != null ? _activeDesign.FloorCount : (_activeBlueprint?.floors ?? 1);
+                    double val = EconomyMath.CalculatePropertyMarketValue(_plot.LandPrice, MaterialCostSpent, floors, _plot.Zone, quality);
                     economy.RegisterCompletedBuilding(val);
                 }
                 EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, 1f, true));
                 return;
             }
 
-            CurrentStage = (ConstructionStageType)((int)CurrentStage + 1);
+            CurrentLifecycleStage = (ConstructionLifecycleStage)((int)CurrentLifecycleStage + 1);
             StageProgress01 = 0f;
             _materialsAllocatedForCurrentStage = false;
+            RebuildRealTimeVisuals();
             TryAllocateMaterialsForCurrentStage(out _);
             EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
         }
 
-        private void SpawnGeometryForStage(ConstructionStageType stage)
+        private void RebuildRealTimeVisuals()
         {
-            if (_structureRoot == null || _activeBlueprint == null) return;
-
-            float cs = _activeBlueprint.cellSizeMeters;
-            float fh = _activeBlueprint.floorHeightMeters;
-            float halfW = (_activeBlueprint.gridWidth * cs) * 0.5f;
-            float halfD = (_activeBlueprint.gridDepth * cs) * 0.5f;
-
-            switch (stage)
-            {
-                case ConstructionStageType.Excavation:
-                    SpawnBlock("ExcavationPit", new Vector3(0, 0.04f, 0), new Vector3(halfW * 1.75f, 0.08f, halfD * 1.75f), new Color(0.36f, 0.25f, 0.16f));
-                    break;
-
-                case ConstructionStageType.Foundation:
-                    SpawnBlock("FoundationMat", new Vector3(0, 0.15f, 0), new Vector3(halfW * 1.65f, 0.3f, halfD * 1.65f), new Color(0.55f, 0.56f, 0.54f));
-                    break;
-
-                case ConstructionStageType.SteelReinforcement:
-                    BuildPerCell(BlueprintCellType.Column, (pos, f) =>
-                        SpawnBlock($"Rebar_{f}", pos + Vector3.up * (fh * 0.5f), new Vector3(0.22f, fh, 0.22f), new Color(0.38f, 0.22f, 0.18f)));
-                    break;
-
-                case ConstructionStageType.Columns:
-                    BuildPerCell(BlueprintCellType.Column, (pos, f) =>
-                        SpawnBlock($"RC_Column_{f}", pos + Vector3.up * (fh * 0.5f), new Vector3(0.45f, fh, 0.45f), new Color(0.66f, 0.67f, 0.65f)));
-                    break;
-
-                case ConstructionStageType.Beams:
-                    for (int f = 0; f < _activeBlueprint.floors; f++)
-                    {
-                        float y = (f + 1) * fh - 0.18f;
-                        SpawnBlock($"Beam_N_{f}", new Vector3(0, y, halfD - cs * 1.5f), new Vector3(halfW * 1.5f, 0.36f, 0.34f), new Color(0.62f, 0.63f, 0.61f));
-                        SpawnBlock($"Beam_S_{f}", new Vector3(0, y, -halfD + cs * 1.5f), new Vector3(halfW * 1.5f, 0.36f, 0.34f), new Color(0.62f, 0.63f, 0.61f));
-                    }
-                    break;
-
-                case ConstructionStageType.Brickwork:
-                    BuildPerCell(BlueprintCellType.Wall, (pos, f) =>
-                        SpawnBlock($"BrickWall_{f}", pos + Vector3.up * (fh * 0.5f), new Vector3(cs, fh - 0.2f, 0.24f), new Color(0.70f, 0.31f, 0.22f)));
-                    BuildPerCell(BlueprintCellType.Window, (pos, f) =>
-                        SpawnBlock($"WinParapet_{f}", pos + Vector3.up * (fh * 0.18f), new Vector3(cs, fh * 0.36f, 0.24f), new Color(0.70f, 0.31f, 0.22f)));
-                    break;
-
-                case ConstructionStageType.Slabs:
-                    for (int f = 0; f < _activeBlueprint.floors; f++)
-                    {
-                        float y = (f + 1) * fh;
-                        SpawnBlock($"SlabFloor_{f}", new Vector3(0, y, 0), new Vector3(halfW * 1.6f, 0.24f, halfD * 1.6f), new Color(0.64f, 0.65f, 0.64f));
-                    }
-                    break;
-
-                case ConstructionStageType.Plumbing:
-                    SpawnBlock("PlumbingRiser", new Vector3(-halfW * 0.55f, _activeBlueprint.floors * fh * 0.5f, 0), new Vector3(0.2f, _activeBlueprint.floors * fh, 0.2f), new Color(0.15f, 0.55f, 0.85f));
-                    break;
-
-                case ConstructionStageType.ElectricalWork:
-                    SpawnBlock("ElectricalPanel", new Vector3(halfW * 0.55f, _activeBlueprint.floors * fh * 0.5f, 0), new Vector3(0.24f, _activeBlueprint.floors * fh, 0.24f), new Color(0.92f, 0.72f, 0.12f));
-                    break;
-
-                case ConstructionStageType.Finishing:
-                    Color facade = _plot.Zone switch
-                    {
-                        ZoneType.Residential => new Color(0.93f, 0.90f, 0.84f),
-                        ZoneType.Commercial => new Color(0.76f, 0.84f, 0.92f),
-                        ZoneType.Industrial => new Color(0.68f, 0.71f, 0.74f),
-                        _ => Color.white
-                    };
-                    BuildPerCell(BlueprintCellType.Wall, (pos, f) =>
-                        SpawnBlock($"Plaster_{f}", pos + Vector3.up * (fh * 0.5f), new Vector3(cs + 0.04f, fh - 0.15f, 0.28f), facade));
-                    BuildPerCell(BlueprintCellType.Window, (pos, f) =>
-                        SpawnBlock($"GlassPane_{f}", pos + Vector3.up * (fh * 0.62f), new Vector3(cs * 0.92f, fh * 0.52f, 0.08f), new Color(0.22f, 0.56f, 0.75f)));
-                    BuildPerCell(BlueprintCellType.Door, (pos, f) =>
-                        SpawnBlock($"TimberDoor_{f}", pos + Vector3.up * (fh * 0.42f), new Vector3(cs * 0.7f, fh * 0.82f, 0.12f), new Color(0.45f, 0.27f, 0.14f)));
-                    break;
-            }
+            if (_structureRoot == null) return;
+            var doc = ProgressiveConstructionVisualizer.ResolveDesign(_activeDesign, _activeBlueprint, _plot.PlotId);
+            ProgressiveConstructionVisualizer.RebuildProgress(
+                _structureRoot.transform,
+                doc,
+                CurrentLifecycleStage,
+                StageProgress01,
+                _completedStages,
+                IsConstructionComplete);
         }
 
-        private void BuildPerCell(BlueprintCellType targetType, Action<Vector3, int> builder)
+        private static ConstructionStageType MapToLegacyStage(ConstructionLifecycleStage s) => s switch
         {
-            float cs = _activeBlueprint.cellSizeMeters;
-            float fh = _activeBlueprint.floorHeightMeters;
-            float halfW = (_activeBlueprint.gridWidth * cs) * 0.5f;
-            float halfD = (_activeBlueprint.gridDepth * cs) * 0.5f;
-
-            for (int f = 0; f < _activeBlueprint.floors; f++)
-            {
-                float baseY = f * fh + 0.3f;
-                for (int z = 0; z < _activeBlueprint.gridDepth; z++)
-                {
-                    for (int x = 0; x < _activeBlueprint.gridWidth; x++)
-                    {
-                        if (_activeBlueprint.GetCell(x, z) != targetType) continue;
-                        Vector3 pos = new((x + 0.5f) * cs - halfW, baseY, (z + 0.5f) * cs - halfD);
-                        builder(pos, f);
-                    }
-                }
-            }
-        }
-
-        private void SpawnBlock(string name, Vector3 localPos, Vector3 scale, Color color)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(_structureRoot.transform, false);
-            go.transform.localPosition = localPos;
-            go.transform.localScale = scale;
-
-            string key = ColorUtility.ToHtmlStringRGBA(color);
-            if (!_stageMaterials.TryGetValue(key, out var mat))
-            {
-                Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                mat = new Material(shader) { color = color };
-                _stageMaterials[key] = mat;
-            }
-            var r = go.GetComponent<Renderer>();
-            if (r != null) r.sharedMaterial = mat;
-        }
+            ConstructionLifecycleStage.SitePreparation => ConstructionStageType.Excavation,
+            ConstructionLifecycleStage.Excavation => ConstructionStageType.Excavation,
+            ConstructionLifecycleStage.Foundation => ConstructionStageType.Foundation,
+            ConstructionLifecycleStage.StructuralFramework => ConstructionStageType.Columns,
+            ConstructionLifecycleStage.Brickwork => ConstructionStageType.Brickwork,
+            ConstructionLifecycleStage.Roofing => ConstructionStageType.Slabs,
+            ConstructionLifecycleStage.ElectricalAndPlumbing => ConstructionStageType.Plumbing,
+            ConstructionLifecycleStage.Plastering => ConstructionStageType.Finishing,
+            ConstructionLifecycleStage.Finishing => ConstructionStageType.Finishing,
+            ConstructionLifecycleStage.InspectionAndCompletion => ConstructionStageType.Finishing,
+            _ => ConstructionStageType.Finishing
+        };
     }
 }

@@ -24,6 +24,7 @@ namespace CivilEmpire.Editor
         {
             EnsureDir("Assets/CivilEmpire/Animations");
             EnsureDir(CharPrefabDir);
+            EnsureDir("Assets/CivilEmpire/Resources/Characters");
             EnsureDir("Assets/CivilEmpire/Prefabs/Phase1");
 
             ConfigureHumanoidFbx(EngineerFbxPath);
@@ -36,6 +37,10 @@ namespace CivilEmpire.Editor
             // Build reusable visual prefabs
             var engVisualPrefab = BuildVisualPrefab("PFB_EngineerVisual", engModel, controller);
             var wrkVisualPrefab = BuildVisualPrefab("PFB_WorkerVisual", wrkModel, controller);
+            string workerResPath = "Assets/CivilEmpire/Resources/Characters/PFB_WorkerVisual.prefab";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(workerResPath) != null)
+                AssetDatabase.DeleteAsset(workerResPath);
+            AssetDatabase.CopyAsset($"{CharPrefabDir}/PFB_WorkerVisual.prefab", workerResPath);
 
             // Build playable Engineer prefab (Phase 1 / Phase 3)
             var playableEng = BuildPlayableEngineerPrefab("PFB_ConstructionEngineer", engModel, engVisualPrefab, wrkVisualPrefab, controller);

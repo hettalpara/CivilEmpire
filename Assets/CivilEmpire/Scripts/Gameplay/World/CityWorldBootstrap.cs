@@ -51,6 +51,7 @@ namespace CivilEmpire.World
             EnsureSingleton<MaterialsMarketManager>("GameSystems");
             EnsureSingleton<WorkerManager>("GameSystems");
             EnsureSingleton<PermitInspectionManager>("GameSystems");
+            EnsureSingleton<ConstructionProjectManager>("GameSystems");
             EnsureSingleton<PropertyPortfolioManager>("GameSystems");
             EnsureSingleton<VehicleFleetManager>("GameSystems");
             EnsureSingleton<BackendApiClient>("GameSystems");
@@ -172,6 +173,7 @@ namespace CivilEmpire.World
             plot.ConfigureDetailed(id, title, district, zone, dims, maxFloors, price, price, status, ownerId, ownerName,
                 "Paved City Boulevard Frontage", $"Max {maxFloors} floors • {zone} code", pad.GetComponent<Renderer>());
             go.AddComponent<ConstructionSite>();
+            go.AddComponent<SiteWorkerCrewController>();
             go.AddComponent<Blueprint3DPreviewer>();
         }
 

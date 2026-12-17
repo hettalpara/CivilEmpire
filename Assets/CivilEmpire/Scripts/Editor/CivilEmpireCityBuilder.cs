@@ -29,6 +29,7 @@ namespace CivilEmpire.Editor
         private const string LandPrefabDir = "Assets/CivilEmpire/Prefabs/Land";
         private const string ArchPrefabDir = "Assets/CivilEmpire/Prefabs/Architecture";
         private const string ArchResPrefabDir = "Assets/CivilEmpire/Resources/Architecture";
+        private const string ConstrResPrefabDir = "Assets/CivilEmpire/Resources/Construction";
         private const string Phase1PrefabDir = "Assets/CivilEmpire/Prefabs/Phase1";
         private const string Phase1MatDir = "Assets/CivilEmpire/Materials/Phase1";
 
@@ -46,6 +47,7 @@ namespace CivilEmpire.Editor
             EnsureDir(LandPrefabDir);
             EnsureDir(ArchPrefabDir);
             EnsureDir(ArchResPrefabDir);
+            EnsureDir(ConstrResPrefabDir);
             EnsureDir(Phase1PrefabDir);
             EnsureDir(Phase1MatDir);
 
@@ -100,6 +102,16 @@ namespace CivilEmpire.Editor
                 ["MAT_ArchConcrete"] = CreatePbrMaterial("MAT_Arch_Concrete", new Color(0.72f, 0.72f, 0.70f), texConcrete, 0.0f, 0.22f),
                 ["MAT_ArchRoofTile"] = CreatePbrMaterial("MAT_Arch_RoofTile", new Color(0.56f, 0.22f, 0.16f), texBrick, 0.05f, 0.38f),
                 ["MAT_ArchTrim"] = CreatePbrMaterial("MAT_Arch_Trim", new Color(0.90f, 0.91f, 0.92f), null, 0.10f, 0.45f),
+                // Phase 6 Construction Assets PBR Materials
+                ["MAT_CatYellow"] = CreatePbrMaterial("MAT_Constr_CatYellow", new Color(0.94f, 0.68f, 0.08f), null, 0.25f, 0.62f),
+                ["MAT_CabGlass"] = CreatePbrMaterial("MAT_Constr_CabGlass", new Color(0.20f, 0.46f, 0.60f), null, 0.20f, 0.88f),
+                ["MAT_FormWood"] = CreatePbrMaterial("MAT_Constr_FormWood", new Color(0.68f, 0.48f, 0.25f), texWood, 0.0f, 0.25f),
+                ["MAT_RebarRust"] = CreatePbrMaterial("MAT_Constr_Rebar", new Color(0.45f, 0.24f, 0.16f), null, 0.72f, 0.45f),
+                ["MAT_CementBag"] = CreatePbrMaterial("MAT_Constr_CementBag", new Color(0.80f, 0.78f, 0.74f), null, 0.0f, 0.15f),
+                ["MAT_RiverSand"] = CreatePbrMaterial("MAT_Constr_RiverSand", new Color(0.84f, 0.72f, 0.48f), texGravel, 0.0f, 0.12f),
+                ["MAT_Aggregate"] = CreatePbrMaterial("MAT_Constr_Aggregate", new Color(0.50f, 0.52f, 0.54f), texGravel, 0.0f, 0.15f),
+                ["MAT_SafetyOrange"] = CreatePbrMaterial("MAT_Constr_SafetyOrange", new Color(0.95f, 0.42f, 0.06f), null, 0.08f, 0.55f),
+                ["MAT_SafetyBlue"] = CreatePbrMaterial("MAT_Constr_SafetyBlue", new Color(0.16f, 0.48f, 0.80f), null, 0.08f, 0.55f),
             };
 
             AssetDatabase.SaveAssets();
@@ -206,6 +218,30 @@ namespace CivilEmpire.Editor
             BuildSimpleCityPrefab("PFB_DumpTruck", "Assets/CivilEmpire/Models/Vehicles/DumpTruck.fbx", pbrMap, true,
                 new BoxSpec(new Vector3(0f, 1.5f, 0f), new Vector3(2.5f, 3.0f, 6.6f)),
                 "HaulMaster Dump Truck", "Heavy Machinery", "Heavy-duty earthwork and aggregate hauler with ribbed steel tipper bed.", "Payload: 18 Metric Tons");
+
+            BuildSimpleCityPrefab("PFB_Bulldozer", "Assets/CivilEmpire/Models/Vehicles/Bulldozer.fbx", pbrMap, true,
+                new BoxSpec(new Vector3(0f, 1.35f, 0.4f), new Vector3(3.1f, 2.7f, 4.6f)),
+                "CAT D6 Site Bulldozer", "Heavy Machinery", "Heavy crawler tractor fitted with hydraulic front dozer blade for clearing and grading.", "Blade: 3.1m | Site Prep +70%");
+
+            // Phase 6 Construction Props (City Prefabs + Resources/Construction for runtime stage spawning)
+            BuildConstrPropPair("PFB_Wheelbarrow", "Assets/CivilEmpire/Models/Construction/Wheelbarrow.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.35f, 0f), new Vector3(0.75f, 0.70f, 1.4f)));
+            BuildConstrPropPair("PFB_CementBagStack", "Assets/CivilEmpire/Models/Construction/CementBagStack.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.35f, 0f), new Vector3(1.3f, 0.7f, 1.15f)));
+            BuildConstrPropPair("PFB_SandAggregatePile", "Assets/CivilEmpire/Models/Construction/SandAggregatePile.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.45f, 0f), new Vector3(3.4f, 0.9f, 2.3f)));
+            BuildConstrPropPair("PFB_RebarCage", "Assets/CivilEmpire/Models/Construction/RebarCage.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.6f, 0f), new Vector3(0.4f, 3.2f, 0.4f)));
+            BuildConstrPropPair("PFB_ConcreteFormwork", "Assets/CivilEmpire/Models/Construction/ConcreteFormwork.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.7f, 0f), new Vector3(2.4f, 1.4f, 0.3f)));
+            BuildConstrPropPair("PFB_SafetyGearRack", "Assets/CivilEmpire/Models/Construction/SafetyGearRack.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.9f, 0f), new Vector3(1.8f, 1.8f, 0.8f)));
+            if (AssetDatabase.LoadAssetAtPath<GameObject>($"{CityPrefabDir}/PFB_ScaffoldingTower.prefab") != null)
+            {
+                string scDst = $"{ConstrResPrefabDir}/PFB_ScaffoldingTower.prefab";
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(scDst) != null) AssetDatabase.DeleteAsset(scDst);
+                AssetDatabase.CopyAsset($"{CityPrefabDir}/PFB_ScaffoldingTower.prefab", scDst);
+            }
 
             // Phase 4 Blender Land Plot Assets & Prefabs
             BuildLandPropPrefab("PFB_LandSaleBoard", "Assets/CivilEmpire/Models/Land/LandSaleBoard.fbx", pbrMap,
@@ -648,12 +684,13 @@ namespace CivilEmpire.Editor
                 new Vector3(88f, 0f, -50f), new Vector2(22f, 22f), 6, 80000, 82000, PlotOwnershipStatus.Unavailable, "", "",
                 "East Transit Corridor", "Unavailable — Reserved for municipal transit substation");
 
-            // 4 Drivable Construction Vehicles
+            // 5 Drivable / Interactive Construction Vehicles
             var vehRoot = new GameObject("VehiclesRoot");
             CreateCityVehicle(vehRoot.transform, "Assets/CivilEmpire/Models/Vehicles/Excavator.fbx", VehicleType.Excavator, "CAT-320 Excavator", 38000, true, new Vector3(-11f, 0f, 12f));
             CreateCityVehicle(vehRoot.transform, "Assets/CivilEmpire/Models/Vehicles/ConcreteMixer.fbx", VehicleType.ConcreteMixer, "Titan 6x4 Concrete Mixer", 44000, false, new Vector3(11f, 0f, 12f));
             CreateCityVehicle(vehRoot.transform, "Assets/CivilEmpire/Models/Vehicles/DumpTruck.fbx", VehicleType.DumpTruck, "HaulMaster Dump Truck", 34000, false, new Vector3(-11f, 0f, -11f));
             CreateCityVehicle(vehRoot.transform, "Assets/CivilEmpire/Models/Vehicles/TowerCrane.fbx", VehicleType.TowerCrane, "Liebherr SkyCrane 180", 82000, false, new Vector3(48f, 0f, 46f));
+            CreateCityVehicle(vehRoot.transform, "Assets/CivilEmpire/Models/Vehicles/Bulldozer.fbx", VehicleType.Bulldozer, "CAT D6 Site Bulldozer", 42000, false, new Vector3(11f, 0f, -11f));
 
             // Physical Transit Signboard back to Phase 1 Construction Site
             var portalSign = PlacePrefab("PFB_InfoSignboard", landmarksRoot.transform, new Vector3(6.2f, 0.14f, 8.2f), 180f, false);
@@ -885,6 +922,27 @@ namespace CivilEmpire.Editor
             return prefab;
         }
 
+        private static GameObject BuildConstrPropPair(string prefabName, string fbxPath, Dictionary<string, Material> pbrMap, BoxSpec colliderSpec)
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var root = new GameObject(prefabName);
+            if (fbx != null)
+            {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx, root.transform);
+                model.name = "Model";
+                RemapMaterials(model, pbrMap);
+            }
+            AddBoxCol(root, colliderSpec.Center, colliderSpec.Size);
+
+            string cityPath = $"{CityPrefabDir}/{prefabName}.prefab";
+            string resPath = $"{ConstrResPrefabDir}/{prefabName}.prefab";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, cityPath);
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(resPath) != null) AssetDatabase.DeleteAsset(resPath);
+            AssetDatabase.CopyAsset(cityPath, resPath);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
         private static GameObject BuildConstructionPlotBasePrefab(Dictionary<string, Material> pbrMap)
         {
             var fbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/CivilEmpire/Models/Construction/ConstructionPlotBase.fbx");
@@ -1032,6 +1090,7 @@ namespace CivilEmpire.Editor
             plot.ConfigureDetailed(id, title, district, zone, dims, maxFloors, basePrice, marketPrice,
                 status, ownerId, ownerName, roadAccess, restrictions, padRenderer);
             go.AddComponent<ConstructionSite>();
+            go.AddComponent<SiteWorkerCrewController>();
             go.AddComponent<Blueprint3DPreviewer>();
         }
 

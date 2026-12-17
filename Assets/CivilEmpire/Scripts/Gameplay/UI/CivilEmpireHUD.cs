@@ -51,6 +51,7 @@ namespace CivilEmpire.UI
         private MaterialsMarketManager _market;
         private WorkerManager _workers;
         private PermitInspectionManager _permits;
+        private ConstructionProjectManager _projectMgr;
         private PropertyPortfolioManager _properties;
         private VehicleFleetManager _vehicles;
         private MultiplayerManager _multiplayer;
@@ -79,9 +80,11 @@ namespace CivilEmpire.UI
         private LandSystemModals _landModals;
         private LandMarketplacePanel _marketplacePanel;
         private ArchitectureEditorStudio _archStudio;
+        private ConstructionDashboardPanel _constructionDashboard;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
+        private ArchitecturalDesignDocument _approvedDesign;
         private string _selectedBankId = "apex_civic";
         private string _selectedSupplierId = "civic_depot";
         private bool _drawerOpen;
@@ -167,6 +170,7 @@ namespace CivilEmpire.UI
             _market = FindAnyObjectByType<MaterialsMarketManager>();
             _workers = FindAnyObjectByType<WorkerManager>();
             _permits = FindAnyObjectByType<PermitInspectionManager>();
+            _projectMgr = FindAnyObjectByType<ConstructionProjectManager>();
             _properties = FindAnyObjectByType<PropertyPortfolioManager>();
             _vehicles = FindAnyObjectByType<VehicleFleetManager>();
             _multiplayer = FindAnyObjectByType<MultiplayerManager>();
@@ -350,10 +354,28 @@ namespace CivilEmpire.UI
                 SetStatusBanner,
                 approvedDoc =>
                 {
-                    if (approvedDoc != null) _editorBlueprint = approvedDoc.ToFloorPlanBlueprint();
+                    if (approvedDoc != null)
+                    {
+                        _approvedDesign = approvedDoc;
+                        _editorBlueprint = approvedDoc.ToFloorPlanBlueprint();
+                    }
                     RefreshTopBar();
                     if (_drawerOpen) RebuildActiveTab();
                 });
+
+            _constructionDashboard = new ConstructionDashboardPanel(
+                _land,
+                _economy,
+                _market,
+                _workers,
+                _permits,
+                _vehicles,
+                _projectMgr,
+                _archStudio,
+                () => _editorBlueprint,
+                () => _approvedDesign,
+                SetStatusBanner,
+                RebuildActiveTab);
 
             _marketplacePanel = new LandMarketplacePanel(
                 _land,
@@ -566,7 +588,12 @@ namespace CivilEmpire.UI
             {
                 case ConsoleTab.LandMarket: _marketplacePanel?.BuildMarketplaceTab(_drawerContentRoot, _drawerHeaderText); break;
                 case ConsoleTab.OwnedLand: _marketplacePanel?.BuildOwnedLandDashboardTab(_drawerContentRoot, _drawerHeaderText); break;
-                case ConsoleTab.LandBuild: BuildLandAndConstructionTab(); break;
+                case ConsoleTab.LandBuild:
+                    if (_constructionDashboard != null)
+                        _constructionDashboard.BuildDashboard(_drawerContentRoot, _drawerHeaderText);
+                    else
+                        BuildLandAndConstructionTab();
+                    break;
                 case ConsoleTab.Architect2D: BuildArchitecture2DTab(); break;
                 case ConsoleTab.Bank: BuildBankTab(); break;
                 case ConsoleTab.Market: BuildMarketTab(); break;

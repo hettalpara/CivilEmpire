@@ -1,0 +1,175 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1527123170811665314
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2393362834642732257}
+  - component: {fileID: 6295136872365040291}
+  - component: {fileID: 8583324522356424099}
+  m_Layer: 0
+  m_Name: PFB_Bulldozer
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2393362834642732257
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1527123170811665314}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 5310323300576143009}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!65 &6295136872365040291
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1527123170811665314}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 3.1, y: 2.7, z: 4.6}
+  m_Center: {x: 0, y: 1.35, z: 0.4}
+--- !u!114 &8583324522356424099
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1527123170811665314}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aacd5817aa29f494cb6d81c3a553af37, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.InteractableObject
+  objectName: CAT D6 Site Bulldozer
+  category: Heavy Machinery
+  description: Heavy crawler tractor fitted with hydraulic front dozer blade for clearing and grading.
+  technicalSpecs: 'Blade: 3.1m | Site Prep +70%'
+  interactionRadius: 4.5
+  isLandPlot: 0
+  plotCode: 
+  targetSceneName: 
+--- !u!1001 &5636456786043027786
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 2393362834642732257}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071067
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -5545022659242519421, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: b16d527621733dd40be2c0c01199e65d, type: 2}
+    - target: {fileID: -2258918469363721358, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: b16d527621733dd40be2c0c01199e65d, type: 2}
+    - target: {fileID: -2198085558392781820, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 2814876896059b548aa7d796c3f3b04d, type: 2}
+    - target: {fileID: 919132149155446097, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: m_Name
+      value: Model
+      objectReference: {fileID: 0}
+    - target: {fileID: 1725126349476115315, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: b16d527621733dd40be2c0c01199e65d, type: 2}
+    - target: {fileID: 2488339144015237296, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: acb1bd49382597843816e32e28f4722d, type: 2}
+    - target: {fileID: 2730626932451190460, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: b16d527621733dd40be2c0c01199e65d, type: 2}
+    - target: {fileID: 3401919043088636557, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: acb1bd49382597843816e32e28f4722d, type: 2}
+    - target: {fileID: 5698195713654149840, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: acb1bd49382597843816e32e28f4722d, type: 2}
+    - target: {fileID: 8485498445105331309, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: b16d527621733dd40be2c0c01199e65d, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+--- !u!4 &5310323300576143009 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 76433d0ae74f2ee4db5171655555f54e, type: 3}
+  m_PrefabInstance: {fileID: 5636456786043027786}
+  m_PrefabAsset: {fileID: 0}

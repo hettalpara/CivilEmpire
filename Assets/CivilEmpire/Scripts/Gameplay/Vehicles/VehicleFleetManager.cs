@@ -54,7 +54,8 @@ namespace CivilEmpire.Vehicles
                 new VehicleCatalogEntry { type = VehicleType.Excavator, name = "CAT-320 Excavator", price = 38000, stageBonusSummary = "+70% Excavation & Site Prep" },
                 new VehicleCatalogEntry { type = VehicleType.ConcreteMixer, name = "Titan 6x4 Concrete Mixer", price = 44000, stageBonusSummary = "+75% Concrete Pour Speed" },
                 new VehicleCatalogEntry { type = VehicleType.DumpTruck, name = "HaulMaster Dump Truck", price = 34000, stageBonusSummary = "+50% Bulk Material Supply" },
-                new VehicleCatalogEntry { type = VehicleType.TowerCrane, name = "Liebherr SkyCrane 180", price = 82000, stageBonusSummary = "+95% High-Rise Structural Lift" }
+                new VehicleCatalogEntry { type = VehicleType.TowerCrane, name = "Liebherr SkyCrane 180", price = 82000, stageBonusSummary = "+95% High-Rise Structural Lift" },
+                new VehicleCatalogEntry { type = VehicleType.Bulldozer, name = "CAT D6 Site Bulldozer", price = 42000, stageBonusSummary = "+70% Site Prep & Earthworks" }
             });
         }
     }

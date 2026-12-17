@@ -127,6 +127,63 @@ namespace CivilEmpire.Workers
             return false;
         }
 
+        public List<WorkerProfile> GetAssignedWorkersForPlot(string plotId)
+        {
+            var list = new List<WorkerProfile>();
+            for (int i = 0; i < _hiredWorkers.Count; i++)
+            {
+                if (string.Equals(_hiredWorkers[i].assignedPlotId, plotId, StringComparison.OrdinalIgnoreCase))
+                    list.Add(_hiredWorkers[i]);
+            }
+            return list;
+        }
+
+        public List<CivilEmpire.Construction.WorkerAssignmentSaveRecord> ExportAssignments()
+        {
+            var list = new List<CivilEmpire.Construction.WorkerAssignmentSaveRecord>();
+            for (int i = 0; i < _hiredWorkers.Count; i++)
+            {
+                var w = _hiredWorkers[i];
+                list.Add(new CivilEmpire.Construction.WorkerAssignmentSaveRecord
+                {
+                    workerId = w.workerId,
+                    plotId = w.assignedPlotId,
+                    xp = w.xp
+                });
+            }
+            return list;
+        }
+
+        public void RestoreAssignments(List<CivilEmpire.Construction.WorkerAssignmentSaveRecord> records)
+        {
+            if (records == null) return;
+            for (int i = 0; i < records.Count; i++)
+            {
+                var rec = records[i];
+                if (rec == null || string.IsNullOrEmpty(rec.workerId)) continue;
+
+                var already = _hiredWorkers.Find(w => w.workerId == rec.workerId);
+                if (already == null)
+                {
+                    var fromPool = _availableMarketPool.Find(w => w.workerId == rec.workerId);
+                    if (fromPool != null && _hiredWorkers.Count < UnlockedSlots)
+                    {
+                        _availableMarketPool.Remove(fromPool);
+                        _hiredWorkers.Add(fromPool);
+                        already = fromPool;
+                    }
+                }
+                if (already != null)
+                {
+                    already.assignedPlotId = rec.plotId ?? string.Empty;
+                    already.xp = Math.Max(already.xp, rec.xp);
+                    already.level = EconomyMath.CalculateWorkerLevel(already.xp);
+                    already.speedMultiplier = EconomyMath.WorkerSpeedMultiplier(already.level);
+                }
+            }
+            EventBus.Publish(new WorkersUpdatedEvent());
+        }
+
         public void AssignWorkerToPlot(string workerId, string plotId)
         {
             for (int i = 0; i < _hiredWorkers.Count; i++)
@@ -198,8 +255,24 @@ namespace CivilEmpire.Workers
         private void PaySalaries()
         {
             if (economy == null) return;
+            var sites = FindObjectsByType<CivilEmpire.Construction.ConstructionSite>();
             double total = 0;
-            for (int i = 0; i < _hiredWorkers.Count; i++) total += _hiredWorkers[i].salaryPerCycle;
+            for (int i = 0; i < _hiredWorkers.Count; i++)
+            {
+                var w = _hiredWorkers[i];
+                total += w.salaryPerCycle;
+                if (!string.IsNullOrEmpty(w.assignedPlotId))
+                {
+                    for (int s = 0; s < sites.Length; s++)
+                    {
+                        if (sites[s].Plot != null && sites[s].Plot.PlotId == w.assignedPlotId && sites[s].HasStarted && !sites[s].IsPaused)
+                        {
+                            sites[s].RecordProjectExpense(CivilEmpire.Construction.ConstructionExpenseCategory.Wages, w.salaryPerCycle);
+                            break;
+                        }
+                    }
+                }
+            }
             if (total > 0)
             {
                 economy.TryDebit(total, "Worker Salaries");

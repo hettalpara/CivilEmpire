@@ -28,6 +28,7 @@ export const BASE_MATERIAL_PRICES: Record<string, number> = {
   Pipes: 54,
   Wires: 62,
   Paint: 42,
+  Concrete: 85,
 };
 
 export function calculateMonthlyEmi(principal: number, annualRatePercent: number, months: number): number {

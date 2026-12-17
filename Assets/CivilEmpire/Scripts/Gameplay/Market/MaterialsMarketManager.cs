@@ -67,6 +67,30 @@ namespace CivilEmpire.Market
             return _inventory.TryGetValue(material, out int qty) ? qty : 0;
         }
 
+        public Dictionary<MaterialType, int> GetInventorySnapshot()
+        {
+            var copy = new Dictionary<MaterialType, int>();
+            foreach (MaterialType mat in Enum.GetValues(typeof(MaterialType)))
+            {
+                copy[mat] = GetRawQuantity(mat);
+            }
+            return copy;
+        }
+
+        public bool TryBuyMaterialWithTransport(MaterialType material, int quantity, string supplierId, out double materialCost, out double transportFee)
+        {
+            materialCost = QuotePrice(material, quantity, supplierId);
+            transportFee = quantity > 0 ? Math.Round(12.0 + quantity * 1.15, 2) : 0.0;
+            if (quantity <= 0 || !_catalog.TryGetValue(material, out var listing) || economy == null) return false;
+            double total = Math.Round(materialCost + transportFee, 2);
+            if (!economy.TryDebit(total, $"Material + Transport: {quantity}x {material}")) return false;
+
+            _inventory[material] = GetRawQuantity(material) + quantity;
+            listing.marketStock = Math.Max(50, listing.marketStock - quantity);
+            EventBus.Publish(new InventoryUpdatedEvent());
+            return true;
+        }
+
         public double QuotePrice(MaterialType material, int quantity, string supplierId = "civic_depot")
         {
             if (!_catalog.TryGetValue(material, out var listing) || quantity <= 0) return 0;
@@ -173,6 +197,7 @@ namespace CivilEmpire.Market
             AddListing(MaterialType.Pipes, "PVC/Copper Set", 54.0, 950);
             AddListing(MaterialType.Wires, "Conduit Spool", 62.0, 900);
             AddListing(MaterialType.Paint, "Bucket (20L)", 42.0, 1200);
+            AddListing(MaterialType.Concrete, "Cubic m (Ready-Mix)", 85.0, 700);
 
             _suppliers.AddRange(new[]
             {
