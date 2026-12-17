@@ -57,6 +57,8 @@ namespace CivilEmpire.Construction
                 ZoneType.Residential => 1200,
                 ZoneType.Commercial => 2800,
                 ZoneType.Industrial => 2200,
+                ZoneType.Agricultural => 900,
+                ZoneType.MixedUse => 2400,
                 _ => 1500
             };
             return Math.Round(zoneBase + bp.floors * 650.0, 2);
@@ -71,10 +73,20 @@ namespace CivilEmpire.Construction
                 return false;
             }
 
-            if (!plot.IsOwned && (economy == null || economy.ActiveMode != GameModeType.FreeBuild))
+            if (economy == null || economy.ActiveMode != GameModeType.FreeBuild)
             {
-                message = "You must own this plot before applying for a permit.";
-                return false;
+                var landMgr = FindAnyObjectByType<LandManager>();
+                string playerId = landMgr != null ? landMgr.LocalPlayerId : "local-player";
+                if (!plot.IsOwned)
+                {
+                    message = "You must own this plot before applying for a permit.";
+                    return false;
+                }
+                if (!plot.IsOwnedBy(playerId))
+                {
+                    message = $"Permit blocked: {plot.PlotId} is owned by {plot.OwnerName}.";
+                    return false;
+                }
             }
 
             if (!bp.Validate(plot.MaxAllowedFloors, out string validationMsg))

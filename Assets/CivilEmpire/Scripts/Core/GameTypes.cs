@@ -19,7 +19,17 @@ namespace CivilEmpire.Core
     {
         Residential = 0,
         Commercial = 1,
-        Industrial = 2
+        Industrial = 2,
+        Agricultural = 3,
+        MixedUse = 4
+    }
+
+    public enum PlotOwnershipStatus
+    {
+        Available = 0,
+        Owned = 1,
+        Reserved = 2,
+        Unavailable = 3
     }
 
     public enum ConstructionStageType

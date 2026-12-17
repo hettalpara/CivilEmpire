@@ -189,6 +189,24 @@ namespace CivilEmpire.World
                     size = new Vector2(140f, 80f),
                     maxAllowedFloors = 3,
                     baseLandPricePerSqm = 85f
+                },
+                new()
+                {
+                    zone = ZoneType.Agricultural,
+                    displayName = "Greenbelt Agricultural Belt",
+                    center = new Vector3(-80f, 0f, -38f),
+                    size = new Vector2(60f, 70f),
+                    maxAllowedFloors = 2,
+                    baseLandPricePerSqm = 55f
+                },
+                new()
+                {
+                    zone = ZoneType.MixedUse,
+                    displayName = "Crosstown Mixed-Use Corridor",
+                    center = new Vector3(0f, 0f, 52f),
+                    size = new Vector2(70f, 50f),
+                    maxAllowedFloors = 6,
+                    baseLandPricePerSqm = 155f
                 }
             };
         }

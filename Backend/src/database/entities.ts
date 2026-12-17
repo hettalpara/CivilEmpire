@@ -60,8 +60,23 @@ export class LandPlotEntity {
   @Column({ type: 'varchar', length: 96 })
   displayName: string;
 
+  @Column({ type: 'varchar', length: 64, default: 'Oakwood Residential District' })
+  district: string;
+
   @Column({ type: 'varchar', length: 32 })
   zone: string;
+
+  @Column({ type: 'double precision', default: 22 })
+  lengthMeters: number;
+
+  @Column({ type: 'double precision', default: 22 })
+  widthMeters: number;
+
+  @Column({ type: 'double precision', default: 484 })
+  areaSqm: number;
+
+  @Column({ type: 'double precision' })
+  basePrice: number;
 
   @Column({ type: 'double precision' })
   price: number;
@@ -69,8 +84,20 @@ export class LandPlotEntity {
   @Column({ type: 'int' })
   maxFloors: number;
 
+  @Column({ type: 'varchar', length: 24, default: 'Available' })
+  status: 'Available' | 'Owned' | 'Reserved' | 'Unavailable';
+
+  @Column({ type: 'varchar', length: 64, default: 'Paved Boulevard Frontage' })
+  roadAccess: string;
+
+  @Column({ type: 'varchar', length: 160, default: 'Standard civic setback & height code' })
+  restrictions: string;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   ownerId: string | null;
+
+  @Column({ type: 'varchar', length: 96, nullable: true })
+  ownerName: string | null;
 
   @Column({ type: 'varchar', length: 64, nullable: true })
   deedId: string | null;
@@ -209,4 +236,76 @@ export class AntiCheatEventEntity {
 
   @CreateDateColumn()
   createdAt: Date;
+}
+
+@Entity('transactions')
+export class TransactionRecordEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  transactionId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 16 })
+  type: 'DEBIT' | 'CREDIT';
+
+  @Column({ type: 'double precision' })
+  amount: number;
+
+  @Column({ type: 'double precision' })
+  balanceAfter: number;
+
+  @Column({ type: 'varchar', length: 160 })
+  reason: string;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  plotId: string | null;
+
+  @Column({ type: 'varchar', length: 96, nullable: true })
+  idempotencyKey: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('ownership_certificates')
+export class OwnershipCertificateEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  certificateNumber: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  deedId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  plotId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  district: string;
+
+  @Column({ type: 'double precision' })
+  landAreaSqm: number;
+
+  @Column({ type: 'varchar', length: 32 })
+  zone: string;
+
+  @Column({ type: 'double precision' })
+  purchasePrice: number;
+
+  @Column({ type: 'varchar', length: 64 })
+  transactionId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  verificationCode: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'VERIFIED (IN-GAME)' })
+  verificationStatus: string;
+
+  @CreateDateColumn()
+  issuedAt: Date;
 }

@@ -127,22 +127,31 @@ namespace CivilEmpire.World
         {
             var plotsRoot = new GameObject("CityPlotsRoot");
             // 3 Residential Plots (West-North)
-            CreatePlot(plotsRoot.transform, "PLOT-RES-01", "Oakwood Lot 01", ZoneType.Residential, new Vector3(-34, 0, 26), 3, 42000);
-            CreatePlot(plotsRoot.transform, "PLOT-RES-02", "Oakwood Lot 02", ZoneType.Residential, new Vector3(-64, 0, 26), 4, 48000);
-            CreatePlot(plotsRoot.transform, "PLOT-RES-03", "Oakwood Villa Lot", ZoneType.Residential, new Vector3(-34, 0, 58), 4, 54000);
+            CreatePlot(plotsRoot.transform, "PLOT-RES-01", "Oakwood Lot 01", "Oakwood Residential District", ZoneType.Residential, new Vector3(-24, 0, 22), new Vector2(22, 22), 3, 42000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-RES-02", "Oakwood Lot 02", "Oakwood Residential District", ZoneType.Residential, new Vector3(-48, 0, 22), new Vector2(24, 22), 4, 48000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-RES-03", "Oakwood Villa Lot", "Oakwood Residential District", ZoneType.Residential, new Vector3(-24, 0, 46), new Vector2(26, 24), 4, 54000, PlotOwnershipStatus.Available);
 
             // 3 Commercial Plots (East-North)
-            CreatePlot(plotsRoot.transform, "PLOT-COM-01", "Metro Plaza 01", ZoneType.Commercial, new Vector3(34, 0, 26), 8, 86000);
-            CreatePlot(plotsRoot.transform, "PLOT-COM-02", "Metro Tower Site", ZoneType.Commercial, new Vector3(64, 0, 26), 10, 115000);
-            CreatePlot(plotsRoot.transform, "PLOT-COM-03", "Harbor Retail Lot", ZoneType.Commercial, new Vector3(34, 0, 58), 6, 78000);
+            CreatePlot(plotsRoot.transform, "PLOT-COM-01", "Metro Plaza 01", "Metro Commercial Plaza", ZoneType.Commercial, new Vector3(24, 0, 22), new Vector2(22, 22), 8, 86000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-COM-02", "Metro Tower Site", "Metro Commercial Plaza", ZoneType.Commercial, new Vector3(48, 0, 22), new Vector2(28, 24), 10, 115000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-COM-03", "Harbor Retail Lot", "Metro Commercial Plaza", ZoneType.Commercial, new Vector3(24, 0, 46), new Vector2(22, 22), 6, 78000, PlotOwnershipStatus.Available);
 
             // 3 Industrial Plots (South)
-            CreatePlot(plotsRoot.transform, "PLOT-IND-01", "Ironworks Yard 01", ZoneType.Industrial, new Vector3(-34, 0, -32), 3, 62000);
-            CreatePlot(plotsRoot.transform, "PLOT-IND-02", "Logistics Hub 02", ZoneType.Industrial, new Vector3(34, 0, -32), 3, 68000);
-            CreatePlot(plotsRoot.transform, "PLOT-IND-03", "Foundry Depot 03", ZoneType.Industrial, new Vector3(64, 0, -32), 3, 74000);
+            CreatePlot(plotsRoot.transform, "PLOT-IND-01", "Ironworks Yard 01", "Ironworks Industrial Park", ZoneType.Industrial, new Vector3(-36, 0, -38), new Vector2(24, 22), 3, 62000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-IND-02", "Logistics Hub 02", "Ironworks Industrial Park", ZoneType.Industrial, new Vector3(24, 0, -38), new Vector2(26, 22), 3, 68000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-IND-03", "Foundry Depot 03", "Ironworks Industrial Park", ZoneType.Industrial, new Vector3(48, 0, -38), new Vector2(24, 24), 3, 74000, PlotOwnershipStatus.Reserved, "city-tender", "Municipal Tender");
+
+            // 2 Agricultural Plots
+            CreatePlot(plotsRoot.transform, "PLOT-AGR-01", "Greenbelt Farm Lot 01", "Greenbelt Agricultural Belt", ZoneType.Agricultural, new Vector3(-88, 0, -24), new Vector2(26, 24), 2, 32000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-AGR-02", "Riverbend Orchard 02", "Greenbelt Agricultural Belt", ZoneType.Agricultural, new Vector3(-88, 0, -50), new Vector2(24, 24), 2, 36000, PlotOwnershipStatus.Owned, "rival-corp-01", "Apex Rival Holdings");
+
+            // 2 Mixed-Use Plots
+            CreatePlot(plotsRoot.transform, "PLOT-MIX-01", "Crosstown Commons 01", "Crosstown Mixed-Use Corridor", ZoneType.MixedUse, new Vector3(88, 0, -24), new Vector2(24, 22), 6, 69000, PlotOwnershipStatus.Available);
+            CreatePlot(plotsRoot.transform, "PLOT-MIX-02", "Civic Transit Reserve", "Crosstown Mixed-Use Corridor", ZoneType.MixedUse, new Vector3(88, 0, -50), new Vector2(22, 22), 6, 82000, PlotOwnershipStatus.Unavailable);
         }
 
-        private void CreatePlot(Transform parent, string id, string title, ZoneType zone, Vector3 pos, int maxFloors, double price)
+        private void CreatePlot(Transform parent, string id, string title, string district, ZoneType zone, Vector3 pos,
+            Vector2 dims, int maxFloors, double price, PlotOwnershipStatus status, string ownerId = "", string ownerName = "")
         {
             var go = new GameObject(id);
             go.transform.SetParent(parent, false);
@@ -152,15 +161,16 @@ namespace CivilEmpire.World
             pad.name = "PlotPad";
             pad.transform.SetParent(go.transform, false);
             pad.transform.localPosition = new Vector3(0, 0.04f, 0);
-            pad.transform.localScale = new Vector3(22f, 0.08f, 22f);
+            pad.transform.localScale = new Vector3(dims.x, 0.08f, dims.y);
 
             var trigger = go.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
             trigger.center = new Vector3(0, 1.5f, 0);
-            trigger.size = new Vector3(22f, 3f, 22f);
+            trigger.size = new Vector3(dims.x, 3f, dims.y);
 
             var plot = go.AddComponent<LandPlot>();
-            plot.Configure(id, title, zone, new Vector2(22, 22), maxFloors, price, pad.GetComponent<Renderer>());
+            plot.ConfigureDetailed(id, title, district, zone, dims, maxFloors, price, price, status, ownerId, ownerName,
+                "Paved City Boulevard Frontage", $"Max {maxFloors} floors • {zone} code", pad.GetComponent<Renderer>());
             go.AddComponent<ConstructionSite>();
             go.AddComponent<Blueprint3DPreviewer>();
         }

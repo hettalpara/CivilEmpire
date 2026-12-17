@@ -1,11 +1,18 @@
 using System;
 using CivilEmpire.Core;
+using CivilEmpire.Land;
 using CivilEmpire.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace CivilEmpire.Player
 {
+    public readonly struct FocusedPlotChangedEvent : IGameEvent
+    {
+        public readonly LandPlot Plot;
+        public FocusedPlotChangedEvent(LandPlot plot) => Plot = plot;
+    }
+
     public readonly struct RoleChangedEvent : IGameEvent
     {
         public readonly PlayerRole Role;
@@ -73,9 +80,11 @@ namespace CivilEmpire.Player
         private float _prevYaw;
         private float _autosaveTimer;
         private IWorldInteractable _focused;
+        private LandPlot _focusedPlot;
         private string _lastPrompt;
 
         public string PlayerName => playerName;
+        public LandPlot FocusedPlot => _focusedPlot;
         public int PlayerXp => playerXp;
         public int PlayerLevel => EconomyMath.CalculateWorkerLevel(playerXp);
         public PlayerRole CurrentRole { get; private set; } = PlayerRole.OwnerEngineer;
@@ -188,8 +197,9 @@ namespace CivilEmpire.Player
 
         public void TriggerInteract()
         {
-            if (_focused == null) return;
-            _focused.Interact(gameObject);
+            IWorldInteractable target = _focused ?? _focusedPlot;
+            if (target == null) return;
+            target.Interact(gameObject);
             AwardXp(15);
         }
 
@@ -388,7 +398,9 @@ namespace CivilEmpire.Player
         private void UpdateLocationName()
         {
             Vector3 p = transform.position;
-            if (p.z > 8f && p.x < -8f) CurrentLocationName = "Oakwood Residential District";
+            if (p.x < -64f && p.z < 0f) CurrentLocationName = "Greenbelt Agricultural Belt";
+            else if (Mathf.Abs(p.x) <= 22f && p.z > 42f) CurrentLocationName = "Crosstown Mixed-Use Corridor";
+            else if (p.z > 8f && p.x < -8f) CurrentLocationName = "Oakwood Residential District";
             else if (p.z > 8f && p.x > 8f) CurrentLocationName = "Metro Commercial Plaza";
             else if (p.z < -8f) CurrentLocationName = "Ironworks Industrial Park";
             else CurrentLocationName = "Central Civic Avenue";
@@ -397,21 +409,23 @@ namespace CivilEmpire.Player
         private void UpdateInteractionProbe()
         {
             Camera cam = cameraRig != null ? cameraRig.TargetCamera : Camera.main;
-            if (cam == null) return;
 
             IWorldInteractable next = null;
-            Ray ray = new(cam.transform.position, cam.transform.forward);
-            if (Physics.Raycast(ray, out RaycastHit hit, interactRange + 4f, interactMask, QueryTriggerInteraction.Collide))
+            if (cam != null)
             {
-                if (hit.transform != transform && !hit.transform.IsChildOf(transform))
+                Ray ray = new(cam.transform.position, cam.transform.forward);
+                if (Physics.Raycast(ray, out RaycastHit hit, interactRange + 6f, interactMask, QueryTriggerInteraction.Collide))
                 {
-                    next = hit.collider.GetComponentInParent<IWorldInteractable>();
+                    if (hit.transform != transform && !hit.transform.IsChildOf(transform))
+                    {
+                        next = hit.collider.GetComponentInParent<IWorldInteractable>();
+                    }
                 }
             }
 
             if (next == null)
             {
-                Collider[] nearby = Physics.OverlapSphere(transform.position + Vector3.up, 3.2f, interactMask, QueryTriggerInteraction.Collide);
+                Collider[] nearby = Physics.OverlapSphere(transform.position + Vector3.up, 4.2f, interactMask, QueryTriggerInteraction.Collide);
                 float bestDist = float.MaxValue;
                 for (int i = 0; i < nearby.Length; i++)
                 {
@@ -427,11 +441,40 @@ namespace CivilEmpire.Player
             }
 
             _focused = next;
-            string prompt = next != null ? next.InteractionPrompt : string.Empty;
+
+            LandPlot nextPlot = next as LandPlot;
+            if (nextPlot == null)
+            {
+                Collider[] plotHits = Physics.OverlapSphere(transform.position + Vector3.up, 3.5f, interactMask, QueryTriggerInteraction.Collide);
+                float bestDist = float.MaxValue;
+                for (int i = 0; i < plotHits.Length; i++)
+                {
+                    var lp = plotHits[i].GetComponentInParent<LandPlot>();
+                    if (lp == null) continue;
+                    float d = Vector3.Distance(transform.position, lp.InteractionPoint.position);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        nextPlot = lp;
+                    }
+                }
+            }
+
+            if (nextPlot != _focusedPlot)
+            {
+                if (_focusedPlot != null) _focusedPlot.SetHighlighted(false);
+                _focusedPlot = nextPlot;
+                if (_focusedPlot != null) _focusedPlot.SetHighlighted(true);
+                EventBus.Publish(new FocusedPlotChangedEvent(_focusedPlot));
+            }
+
+            if (_focused == null && _focusedPlot != null) _focused = _focusedPlot;
+
+            string prompt = _focused != null ? _focused.InteractionPrompt : string.Empty;
             if (prompt != _lastPrompt)
             {
                 _lastPrompt = prompt;
-                EventBus.Publish(new InteractableFocusedEvent(next != null, prompt));
+                EventBus.Publish(new InteractableFocusedEvent(_focused != null, prompt));
             }
         }
 

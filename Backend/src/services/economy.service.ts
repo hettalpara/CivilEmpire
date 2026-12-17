@@ -8,7 +8,9 @@ import {
   InventoryEntity,
   LandPlotEntity,
   LoanEntity,
+  OwnershipCertificateEntity,
   PlayerEntity,
+  TransactionRecordEntity,
 } from '../database/entities';
 import { BASE_MATERIAL_PRICES, SIX_BANKS, calculateMonthlyEmi } from './domain-constants';
 import { RedisCacheService } from './redis-cache.service';
@@ -21,6 +23,8 @@ export class EconomyService {
   private readonly memLoans = new Map<string, LoanEntity>();
   private readonly memInventory = new Map<string, Map<string, number>>();
   private readonly memContracts = new Map<string, ContractEntity>();
+  private readonly memTransactions: TransactionRecordEntity[] = [];
+  private readonly memCertificates: OwnershipCertificateEntity[] = [];
   private readonly memAntiCheat: AntiCheatEventEntity[] = [];
 
   constructor(
@@ -31,6 +35,8 @@ export class EconomyService {
     @Optional() @InjectRepository(LoanEntity) private readonly loanRepo?: Repository<LoanEntity>,
     @Optional() @InjectRepository(InventoryEntity) private readonly invRepo?: Repository<InventoryEntity>,
     @Optional() @InjectRepository(ContractEntity) private readonly contractRepo?: Repository<ContractEntity>,
+    @Optional() @InjectRepository(TransactionRecordEntity) private readonly txRepo?: Repository<TransactionRecordEntity>,
+    @Optional() @InjectRepository(OwnershipCertificateEntity) private readonly certRepo?: Repository<OwnershipCertificateEntity>,
     @Optional() @InjectRepository(AntiCheatEventEntity) private readonly antiCheatRepo?: Repository<AntiCheatEventEntity>,
   ) {
     this.seedDefaults();
@@ -42,21 +48,40 @@ export class EconomyService {
 
   private seedDefaults(): void {
     const defaultPlots: Array<Partial<LandPlotEntity>> = [
-      { plotId: 'PLOT-RES-01', displayName: 'Oakwood Lot 01', zone: 'Residential', price: 42000, maxFloors: 3 },
-      { plotId: 'PLOT-RES-02', displayName: 'Oakwood Lot 02', zone: 'Residential', price: 48000, maxFloors: 4 },
-      { plotId: 'PLOT-COM-01', displayName: 'Metro Plaza 01', zone: 'Commercial', price: 86000, maxFloors: 8 },
-      { plotId: 'PLOT-COM-02', displayName: 'Metro Tower Site', zone: 'Commercial', price: 115000, maxFloors: 10 },
-      { plotId: 'PLOT-IND-01', displayName: 'Ironworks Yard 01', zone: 'Industrial', price: 62000, maxFloors: 3 },
+      { plotId: 'PLOT-RES-01', displayName: 'Oakwood Lot 01', district: 'Oakwood Residential District', zone: 'Residential', lengthMeters: 22, widthMeters: 22, price: 42000, maxFloors: 3, status: 'Available' },
+      { plotId: 'PLOT-RES-02', displayName: 'Oakwood Lot 02', district: 'Oakwood Residential District', zone: 'Residential', lengthMeters: 24, widthMeters: 22, price: 48000, maxFloors: 4, status: 'Available' },
+      { plotId: 'PLOT-RES-03', displayName: 'Oakwood Villa Lot', district: 'Oakwood Residential District', zone: 'Residential', lengthMeters: 26, widthMeters: 24, price: 54000, maxFloors: 4, status: 'Available' },
+      { plotId: 'PLOT-COM-01', displayName: 'Metro Plaza 01', district: 'Metro Commercial Plaza', zone: 'Commercial', lengthMeters: 22, widthMeters: 22, price: 86000, maxFloors: 8, status: 'Available' },
+      { plotId: 'PLOT-COM-02', displayName: 'Metro Tower Site', district: 'Metro Commercial Plaza', zone: 'Commercial', lengthMeters: 28, widthMeters: 24, price: 115000, maxFloors: 10, status: 'Available' },
+      { plotId: 'PLOT-COM-03', displayName: 'Harbor Retail Lot', district: 'Metro Commercial Plaza', zone: 'Commercial', lengthMeters: 22, widthMeters: 22, price: 78000, maxFloors: 6, status: 'Available' },
+      { plotId: 'PLOT-IND-01', displayName: 'Ironworks Yard 01', district: 'Ironworks Industrial Park', zone: 'Industrial', lengthMeters: 24, widthMeters: 22, price: 62000, maxFloors: 3, status: 'Available' },
+      { plotId: 'PLOT-IND-02', displayName: 'Logistics Hub 02', district: 'Ironworks Industrial Park', zone: 'Industrial', lengthMeters: 26, widthMeters: 22, price: 68000, maxFloors: 3, status: 'Available' },
+      { plotId: 'PLOT-IND-03', displayName: 'Foundry Depot 03', district: 'Ironworks Industrial Park', zone: 'Industrial', lengthMeters: 24, widthMeters: 24, price: 74000, maxFloors: 3, status: 'Reserved' },
+      { plotId: 'PLOT-AGR-01', displayName: 'Greenbelt Farm Lot 01', district: 'Greenbelt Agricultural Belt', zone: 'Agricultural', lengthMeters: 26, widthMeters: 24, price: 32000, maxFloors: 2, status: 'Available' },
+      { plotId: 'PLOT-AGR-02', displayName: 'Riverbend Orchard 02', district: 'Greenbelt Agricultural Belt', zone: 'Agricultural', lengthMeters: 24, widthMeters: 24, price: 36000, maxFloors: 2, status: 'Owned', ownerId: 'rival-corp-01', ownerName: 'Apex Rival Holdings' },
+      { plotId: 'PLOT-MIX-01', displayName: 'Crosstown Commons 01', district: 'Crosstown Mixed-Use Corridor', zone: 'MixedUse', lengthMeters: 24, widthMeters: 22, price: 69000, maxFloors: 6, status: 'Available' },
+      { plotId: 'PLOT-MIX-02', displayName: 'Civic Transit Reserve', district: 'Crosstown Mixed-Use Corridor', zone: 'MixedUse', lengthMeters: 22, widthMeters: 22, price: 82000, maxFloors: 6, status: 'Unavailable' },
     ];
     for (const p of defaultPlots) {
+      const len = p.lengthMeters ?? 22;
+      const wid = p.widthMeters ?? 22;
       this.memPlots.set(p.plotId!, {
         plotId: p.plotId!,
         displayName: p.displayName!,
+        district: p.district!,
         zone: p.zone!,
+        lengthMeters: len,
+        widthMeters: wid,
+        areaSqm: len * wid,
+        basePrice: p.price!,
         price: p.price!,
         maxFloors: p.maxFloors!,
-        ownerId: null,
-        deedId: null,
+        status: p.status ?? 'Available',
+        roadAccess: 'Paved 2-Lane City Avenue',
+        restrictions: `Max ${p.maxFloors} floors • ${p.zone} code compliance`,
+        ownerId: p.ownerId ?? null,
+        ownerName: p.ownerName ?? null,
+        deedId: p.ownerId ? 'CE-DEED-2026-0099' : null,
         isMortgaged: false,
         isRented: false,
         currentStage: 0,
@@ -165,20 +190,51 @@ export class EconomyService {
       throw new BadRequestException('Duplicate transaction blocked');
     }
 
+    const txId = `TX-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const certNo = `CERT-CE-${new Date().getUTCFullYear()}-${Math.floor(100000 + Math.random() * 899999)}`;
+    const deedId = `CE-DEED-${new Date().getUTCFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
     if (this.useDb && this.dataSource) {
       return this.dataSource.transaction(async (mgr) => {
         const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
         const plot = await mgr.findOne(LandPlotEntity, { where: { plotId }, lock: { mode: 'pessimistic_write' } });
         if (!player || !plot) throw new BadRequestException('Invalid player or plot');
         if (player.isFrozen) throw new ForbiddenException('Account frozen');
-        if (plot.ownerId) throw new BadRequestException('Plot already owned');
+        if (plot.status !== 'Available' || plot.ownerId) throw new BadRequestException(`Plot ${plotId} is ${plot.status}`);
         if (player.cashBalance < plot.price) throw new BadRequestException('Insufficient funds');
 
-        player.cashBalance -= plot.price;
+        player.cashBalance = Math.round((player.cashBalance - plot.price) * 100) / 100;
         player.xp += 80;
+        plot.status = 'Owned';
         plot.ownerId = player.id;
-        plot.deedId = `CE-DEED-${new Date().getUTCFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        plot.ownerName = player.username;
+        plot.deedId = deedId;
+
         await mgr.save(player);
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: txId,
+          playerId: player.id,
+          type: 'DEBIT',
+          amount: plot.price,
+          balanceAfter: player.cashBalance,
+          reason: `Land Purchase: ${plot.plotId}`,
+          plotId: plot.plotId,
+          idempotencyKey: idempotencyKey || null,
+        }));
+        await mgr.save(OwnershipCertificateEntity, mgr.create(OwnershipCertificateEntity, {
+          certificateNumber: certNo,
+          deedId,
+          ownerId: player.id,
+          ownerName: player.username,
+          plotId: plot.plotId,
+          district: plot.district,
+          landAreaSqm: plot.areaSqm,
+          zone: plot.zone,
+          purchasePrice: plot.price,
+          transactionId: txId,
+          verificationCode: `CE-${txId.slice(-6)}`,
+          verificationStatus: 'VERIFIED (IN-GAME)',
+        }));
         return mgr.save(plot);
       });
     }
@@ -186,14 +242,57 @@ export class EconomyService {
     const player = await this.getPlayer(playerId);
     const plot = this.memPlots.get(plotId);
     if (!plot) throw new BadRequestException('Plot not found');
-    if (plot.ownerId) throw new BadRequestException('Plot already owned');
+    if (plot.status !== 'Available' || plot.ownerId) throw new BadRequestException(`Plot ${plotId} is ${plot.status}`);
     if (player.cashBalance < plot.price) throw new BadRequestException('Insufficient funds');
 
-    player.cashBalance -= plot.price;
+    player.cashBalance = Math.round((player.cashBalance - plot.price) * 100) / 100;
     player.xp += 80;
+    plot.status = 'Owned';
     plot.ownerId = player.id;
-    plot.deedId = `CE-DEED-${new Date().getUTCFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    plot.ownerName = player.username;
+    plot.deedId = deedId;
+
+    this.memTransactions.push({
+      transactionId: txId,
+      playerId: player.id,
+      type: 'DEBIT',
+      amount: plot.price,
+      balanceAfter: player.cashBalance,
+      reason: `Land Purchase: ${plot.plotId}`,
+      plotId: plot.plotId,
+      idempotencyKey: idempotencyKey || null,
+      createdAt: new Date(),
+    });
+    this.memCertificates.push({
+      certificateNumber: certNo,
+      deedId,
+      ownerId: player.id,
+      ownerName: player.username,
+      plotId: plot.plotId,
+      district: plot.district,
+      landAreaSqm: plot.areaSqm,
+      zone: plot.zone,
+      purchasePrice: plot.price,
+      transactionId: txId,
+      verificationCode: `CE-${txId.slice(-6)}`,
+      verificationStatus: 'VERIFIED (IN-GAME)',
+      issuedAt: new Date(),
+    });
     return plot;
+  }
+
+  async listTransactions(playerId: string): Promise<TransactionRecordEntity[]> {
+    if (this.useDb && this.txRepo) {
+      return this.txRepo.find({ where: { playerId }, order: { createdAt: 'DESC' } });
+    }
+    return this.memTransactions.filter((t) => t.playerId === playerId).reverse();
+  }
+
+  async listCertificates(playerId: string): Promise<OwnershipCertificateEntity[]> {
+    if (this.useDb && this.certRepo) {
+      return this.certRepo.find({ where: { ownerId: playerId }, order: { issuedAt: 'DESC' } });
+    }
+    return this.memCertificates.filter((c) => c.ownerId === playerId).reverse();
   }
 
   async takeLoan(playerId: string, bankId: string, amount: number, months: number): Promise<LoanEntity> {

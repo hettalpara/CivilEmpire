@@ -1,9 +1,25 @@
 using System;
+using System.Collections.Generic;
 using CivilEmpire.Core;
 using UnityEngine;
 
 namespace CivilEmpire.Economy
 {
+    [Serializable]
+    public sealed class WalletTransactionRecord
+    {
+        public string transactionId;
+        public string type; // "DEBIT" or "CREDIT"
+        public double amount;
+        public double balanceBefore;
+        public double balanceAfter;
+        public string reason;
+        public string plotId;
+        public string idempotencyKey;
+        public string timestampUtc;
+        public bool isAuthoritativeServer;
+    }
+
     public readonly struct EconomyChangedEvent : IGameEvent
     {
         public readonly double CashBalance;
@@ -18,7 +34,8 @@ namespace CivilEmpire.Economy
     }
 
     /// <summary>
-    /// Tracks company finances, credit score, career/free-build mode, and expansion tier.
+    /// Centralized player wallet and company finance authority.
+    /// Tracks immutable transactions and prevents UI scripts from mutating balances directly.
     /// Synchronizes authoritative deltas with NestJS backend when online.
     /// </summary>
     public sealed class PlayerEconomyManager : MonoBehaviour
@@ -26,6 +43,8 @@ namespace CivilEmpire.Economy
         [SerializeField] private GameModeType activeMode = GameModeType.Career;
         [SerializeField] private double startingCash = 150000.0;
         [SerializeField] private int startingCreditScore = 640;
+
+        private readonly List<WalletTransactionRecord> _transactions = new();
 
         public GameModeType ActiveMode => activeMode;
         public double CashBalance { get; private set; }
@@ -35,6 +54,7 @@ namespace CivilEmpire.Economy
         public double TotalPropertyAssetsValue { get; private set; }
         public CompanyTier CurrentTier { get; private set; } = CompanyTier.SoloContractor;
         public string CompanyName { get; private set; } = "Civil Empire Builders";
+        public IReadOnlyList<WalletTransactionRecord> TransactionHistory => _transactions;
 
         private void Awake()
         {
@@ -49,6 +69,7 @@ namespace CivilEmpire.Economy
             PlayerXp = 0;
             CompletedBuildings = 0;
             TotalPropertyAssetsValue = 0;
+            _transactions.Clear();
             RecalculateTier();
             Publish();
         }
@@ -66,20 +87,51 @@ namespace CivilEmpire.Economy
 
         public bool TryDebit(double amount, string reason)
         {
-            if (amount < 0) return false;
+            return TryDebit(amount, reason, out _, string.Empty, string.Empty);
+        }
+
+        public bool TryDebit(double amount, string reason, out WalletTransactionRecord transaction, string plotId = "", string idempotencyKey = "")
+        {
+            transaction = null;
+            if (amount < 0 || double.IsNaN(amount) || double.IsInfinity(amount)) return false;
+
+            double before = CashBalance;
             if (activeMode != GameModeType.FreeBuild)
             {
                 if (CashBalance < amount) return false;
                 CashBalance = Math.Round(CashBalance - amount, 2);
             }
+
+            transaction = RecordTransaction("DEBIT", amount, before, CashBalance, reason, plotId, idempotencyKey, false);
+            RecalculateTier();
             Publish();
             return true;
         }
 
-        public void Credit(double amount, string reason)
+        public void Credit(double amount, string reason, string plotId = "")
         {
-            if (amount <= 0) return;
+            if (amount <= 0 || double.IsNaN(amount) || double.IsInfinity(amount)) return;
+            double before = CashBalance;
             CashBalance = Math.Round(CashBalance + amount, 2);
+            RecordTransaction("CREDIT", amount, before, CashBalance, reason, plotId, string.Empty, false);
+            RecalculateTier();
+            Publish();
+        }
+
+        public void RestoreLocalPrototypeWallet(double savedCash, int savedXp, IReadOnlyList<WalletTransactionRecord> savedHistory)
+        {
+            if (activeMode == GameModeType.Multiplayer) return; // Never overwrite multiplayer server wallet locally
+            CashBalance = Math.Round(Math.Max(0.0, savedCash), 2);
+            PlayerXp = Math.Max(0, savedXp);
+            _transactions.Clear();
+            if (savedHistory != null)
+            {
+                for (int i = 0; i < savedHistory.Count; i++)
+                {
+                    if (savedHistory[i] != null) _transactions.Add(savedHistory[i]);
+                }
+            }
+            RecalculateTier();
             Publish();
         }
 
@@ -119,6 +171,26 @@ namespace CivilEmpire.Economy
             TotalPropertyAssetsValue = Math.Round(Math.Max(0, totalAssetsValue), 2);
             RecalculateTier();
             Publish();
+        }
+
+        private WalletTransactionRecord RecordTransaction(string type, double amount, double before, double after, string reason,
+            string plotId, string idempotencyKey, bool authoritativeServer)
+        {
+            var tx = new WalletTransactionRecord
+            {
+                transactionId = $"TX-{DateTime.UtcNow:yyyyMMddHHmmss}-{UnityEngine.Random.Range(1000, 9999)}",
+                type = type,
+                amount = Math.Round(amount, 2),
+                balanceBefore = Math.Round(before, 2),
+                balanceAfter = Math.Round(after, 2),
+                reason = string.IsNullOrEmpty(reason) ? "Transaction" : reason,
+                plotId = plotId ?? string.Empty,
+                idempotencyKey = idempotencyKey ?? string.Empty,
+                timestampUtc = DateTime.UtcNow.ToString("O"),
+                isAuthoritativeServer = authoritativeServer
+            };
+            _transactions.Add(tx);
+            return tx;
         }
 
         private void RecalculateTier()

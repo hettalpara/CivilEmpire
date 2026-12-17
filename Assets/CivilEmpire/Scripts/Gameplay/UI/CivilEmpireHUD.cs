@@ -31,8 +31,10 @@ namespace CivilEmpire.UI
     /// </summary>
     public sealed class CivilEmpireHUD : MonoBehaviour
     {
-        private enum ConsoleTab
+        public enum ConsoleTab
         {
+            LandMarket,
+            OwnedLand,
             LandBuild,
             Architect2D,
             Bank,
@@ -68,8 +70,16 @@ namespace CivilEmpire.UI
         private RectTransform _drawerPanel;
         private RectTransform _drawerContentRoot;
         private Text _drawerHeaderText;
+        private GameObject _plotExploreCard;
+        private Image _plotExploreStatusBar;
+        private Text _plotExploreText;
+        private Button _plotExploreActionBtn;
+        private Text _plotExploreActionText;
+        private LandPlot _exploredPlot;
+        private LandSystemModals _landModals;
+        private LandMarketplacePanel _marketplacePanel;
 
-        private ConsoleTab _activeTab = ConsoleTab.LandBuild;
+        private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private readonly FloorPlanBlueprint _editorBlueprint = new();
         private string _selectedBankId = "apex_civic";
         private string _selectedSupplierId = "civic_depot";
@@ -83,22 +93,64 @@ namespace CivilEmpire.UI
 
         private void OnEnable()
         {
-            EventBus.Subscribe<EconomyChangedEvent>(_ => RefreshTopBar());
-            EventBus.Subscribe<RoleChangedEvent>(_ => RefreshTopBar());
-            EventBus.Subscribe<PlayerProfileChangedEvent>(_ => RefreshTopBar());
-            EventBus.Subscribe<CameraModeChangedEvent>(_ => RefreshTopBar());
-            EventBus.Subscribe<WeatherChangedEvent>(_ => RefreshTopBar());
-            EventBus.Subscribe<BackendConnectionChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<EconomyChangedEvent>(OnEconomyChanged);
+            EventBus.Subscribe<RoleChangedEvent>(OnRoleChanged);
+            EventBus.Subscribe<PlayerProfileChangedEvent>(OnProfileChanged);
+            EventBus.Subscribe<CameraModeChangedEvent>(OnCameraModeChanged);
+            EventBus.Subscribe<WeatherChangedEvent>(OnWeatherChanged);
+            EventBus.Subscribe<BackendConnectionChangedEvent>(OnBackendChanged);
             EventBus.Subscribe<InteractableFocusedEvent>(OnInteractableFocused);
-            EventBus.Subscribe<PlotSelectedEvent>(_ => { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<ConstructionStageUpdatedEvent>(_ => { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<WorkersUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<LoansUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<InventoryUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<ContractsUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<PropertiesUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
-            EventBus.Subscribe<RewardedAdResultEvent>(e => SetStatusBanner(e.Message));
+            EventBus.Subscribe<FocusedPlotChangedEvent>(OnFocusedPlotChanged);
+            EventBus.Subscribe<LandRegistryUpdatedEvent>(OnLandRegistryUpdated);
+            EventBus.Subscribe<PlotPurchasedEvent>(OnPlotPurchased);
+            EventBus.Subscribe<PlotSelectedEvent>(OnPlotSelectedOpenMarket);
+            EventBus.Subscribe<ConstructionStageUpdatedEvent>(OnConstructionStageUpdated);
+            EventBus.Subscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
+            EventBus.Subscribe<LoansUpdatedEvent>(OnLoansUpdated);
+            EventBus.Subscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
+            EventBus.Subscribe<ContractsUpdatedEvent>(OnContractsUpdated);
+            EventBus.Subscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
+            EventBus.Subscribe<RewardedAdResultEvent>(OnRewardedAdResult);
         }
+
+        private void OnDisable()
+        {
+            EventBus.Unsubscribe<EconomyChangedEvent>(OnEconomyChanged);
+            EventBus.Unsubscribe<RoleChangedEvent>(OnRoleChanged);
+            EventBus.Unsubscribe<PlayerProfileChangedEvent>(OnProfileChanged);
+            EventBus.Unsubscribe<CameraModeChangedEvent>(OnCameraModeChanged);
+            EventBus.Unsubscribe<WeatherChangedEvent>(OnWeatherChanged);
+            EventBus.Unsubscribe<BackendConnectionChangedEvent>(OnBackendChanged);
+            EventBus.Unsubscribe<InteractableFocusedEvent>(OnInteractableFocused);
+            EventBus.Unsubscribe<FocusedPlotChangedEvent>(OnFocusedPlotChanged);
+            EventBus.Unsubscribe<LandRegistryUpdatedEvent>(OnLandRegistryUpdated);
+            EventBus.Unsubscribe<PlotPurchasedEvent>(OnPlotPurchased);
+            EventBus.Unsubscribe<PlotSelectedEvent>(OnPlotSelectedOpenMarket);
+            EventBus.Unsubscribe<ConstructionStageUpdatedEvent>(OnConstructionStageUpdated);
+            EventBus.Unsubscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
+            EventBus.Unsubscribe<LoansUpdatedEvent>(OnLoansUpdated);
+            EventBus.Unsubscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
+            EventBus.Unsubscribe<ContractsUpdatedEvent>(OnContractsUpdated);
+            EventBus.Unsubscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
+            EventBus.Unsubscribe<RewardedAdResultEvent>(OnRewardedAdResult);
+        }
+
+        private void OnEconomyChanged(EconomyChangedEvent _) => RefreshTopBar();
+        private void OnRoleChanged(RoleChangedEvent _) => RefreshTopBar();
+        private void OnProfileChanged(PlayerProfileChangedEvent _) => RefreshTopBar();
+        private void OnCameraModeChanged(CameraModeChangedEvent _) => RefreshTopBar();
+        private void OnWeatherChanged(WeatherChangedEvent _) => RefreshTopBar();
+        private void OnBackendChanged(BackendConnectionChangedEvent _) => RefreshTopBar();
+        private void OnFocusedPlotChanged(FocusedPlotChangedEvent evt) => RefreshPlotExploreCard(evt.Plot);
+        private void OnLandRegistryUpdated(LandRegistryUpdatedEvent _) { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); }
+        private void OnPlotPurchased(PlotPurchasedEvent _) { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); }
+        private void OnConstructionStageUpdated(ConstructionStageUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
+        private void OnWorkersUpdated(WorkersUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnLoansUpdated(LoansUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnInventoryUpdated(InventoryUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnContractsUpdated(ContractsUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnPropertiesUpdated(PropertiesUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnRewardedAdResult(RewardedAdResultEvent e) => SetStatusBanner(e.Message);
 
         private void Start()
         {
@@ -154,22 +206,46 @@ namespace CivilEmpire.UI
             // 2. Top HUD bar
             var topBar = UIBuilderHelper.CreatePanel("TopHudBar", canvas.transform, new Color(0.08f, 0.11f, 0.16f, 0.88f),
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12, -84), new Vector2(-12, -10));
-            _topStatsText = UIBuilderHelper.CreateText("TopStats", topBar, "Loading Civil Empire...", 20, Color.white);
+            _topStatsText = UIBuilderHelper.CreateText("TopStats", topBar, "Loading Civil Empire...", 19, Color.white);
             var statsRt = _topStatsText.GetComponent<RectTransform>();
-            statsRt.anchorMax = new Vector2(0.62f, 1f);
+            statsRt.anchorMax = new Vector2(0.50f, 1f);
 
             // Quick Top Action Buttons
-            CreateAnchoredButton(topBar, "CamBtn", "Cam: TPS", new Vector2(0.63f, 0.12f), new Vector2(0.74f, 0.88f),
-                new Color(0.20f, 0.36f, 0.52f), () => { if (_cameraRig != null) _cameraRig.CycleMode(); });
-            CreateAnchoredButton(topBar, "RoleBtn", "Role", new Vector2(0.75f, 0.12f), new Vector2(0.86f, 0.88f),
-                new Color(0.42f, 0.32f, 0.16f), () => { if (_player != null) _player.ToggleRole(); });
-            CreateAnchoredButton(topBar, "ManageBtn", "MANAGE", new Vector2(0.87f, 0.12f), new Vector2(0.99f, 0.88f),
-                new Color(0.14f, 0.58f, 0.34f), ToggleDrawer);
+            CreateAnchoredButton(topBar, "MarketQuickBtn", "LAND MARKET", new Vector2(0.51f, 0.12f), new Vector2(0.63f, 0.88f),
+                new Color(0.14f, 0.50f, 0.72f), () => OpenDrawerTab(ConsoleTab.LandMarket), 15);
+            CreateAnchoredButton(topBar, "OwnedQuickBtn", "MY LAND", new Vector2(0.635f, 0.12f), new Vector2(0.73f, 0.88f),
+                new Color(0.16f, 0.54f, 0.34f), () => OpenDrawerTab(ConsoleTab.OwnedLand), 15);
+            CreateAnchoredButton(topBar, "CamBtn", "Cam", new Vector2(0.735f, 0.12f), new Vector2(0.81f, 0.88f),
+                new Color(0.20f, 0.36f, 0.52f), () => { if (_cameraRig != null) _cameraRig.CycleMode(); }, 15);
+            CreateAnchoredButton(topBar, "RoleBtn", "Role", new Vector2(0.815f, 0.12f), new Vector2(0.89f, 0.88f),
+                new Color(0.42f, 0.32f, 0.16f), () => { if (_player != null) _player.ToggleRole(); }, 15);
+            CreateAnchoredButton(topBar, "ManageBtn", "MANAGE", new Vector2(0.895f, 0.12f), new Vector2(0.99f, 0.88f),
+                new Color(0.18f, 0.44f, 0.28f), ToggleDrawer, 15);
 
-            // 3. Status toast bar
+            // 3. Status toast bar + Land Exploration Card (Top-Left/Bottom-Left above joystick)
             var toastBar = UIBuilderHelper.CreatePanel("StatusBanner", canvas.transform, new Color(0.05f, 0.08f, 0.12f, 0.78f),
                 new Vector2(0.20f, 1f), new Vector2(0.80f, 1f), new Vector2(0, -126), new Vector2(0, -90));
             _statusBannerText = UIBuilderHelper.CreateText("ToastText", toastBar, "", 17, new Color(0.88f, 0.95f, 1f), TextAnchor.MiddleCenter);
+
+            var exploreRt = UIBuilderHelper.CreatePanel("PlotExplorationCard", canvas.transform, new Color(0.06f, 0.10f, 0.15f, 0.92f),
+                new Vector2(0.24f, 0f), new Vector2(0.68f, 0f), new Vector2(0, 46), new Vector2(0, 178));
+            _plotExploreCard = exploreRt.gameObject;
+            _plotExploreStatusBar = UIBuilderHelper.CreatePanel("StatusStripe", exploreRt, Color.green,
+                new Vector2(0f, 0.86f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero).GetComponent<Image>();
+            var expTxtRt = UIBuilderHelper.CreatePanel("ExploreBody", exploreRt, new Color(0, 0, 0, 0),
+                new Vector2(0.02f, 0.06f), new Vector2(0.66f, 0.84f), Vector2.zero, Vector2.zero);
+            _plotExploreText = UIBuilderHelper.CreateText("Text", expTxtRt, "", 15, Color.white, TextAnchor.UpperLeft);
+
+            CreateAnchoredButton(exploreRt, "ExploreInspectBtn", "INSPECT", new Vector2(0.68f, 0.48f), new Vector2(0.98f, 0.82f),
+                new Color(0.18f, 0.44f, 0.68f), () =>
+                {
+                    if (_exploredPlot != null) _land?.SelectPlot(_exploredPlot);
+                    OpenDrawerTab(ConsoleTab.LandMarket);
+                }, 15);
+            _plotExploreActionBtn = CreateAnchoredButton(exploreRt, "ExploreActionBtn", "BUY PLOT", new Vector2(0.68f, 0.08f), new Vector2(0.98f, 0.42f),
+                new Color(0.14f, 0.56f, 0.30f), OnExploreQuickActionClicked, 15);
+            _plotExploreActionText = _plotExploreActionBtn.GetComponentInChildren<Text>();
+            _plotExploreCard.SetActive(false);
 
             // 4. Mobile Virtual Joystick (Bottom-Left)
             var joyBg = UIBuilderHelper.CreatePanel("MobileJoystickBg", canvas.transform, new Color(1f, 1f, 1f, 0.16f),
@@ -240,19 +316,41 @@ namespace CivilEmpire.UI
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
-            AddTabButton(tabStrip, "Land & Build", ConsoleTab.LandBuild);
-            AddTabButton(tabStrip, "2D/3D Architect", ConsoleTab.Architect2D);
-            AddTabButton(tabStrip, "6 Banks", ConsoleTab.Bank);
+            AddTabButton(tabStrip, "Land Market", ConsoleTab.LandMarket);
+            AddTabButton(tabStrip, "My Land", ConsoleTab.OwnedLand);
+            AddTabButton(tabStrip, "Build", ConsoleTab.LandBuild);
+            AddTabButton(tabStrip, "Architect", ConsoleTab.Architect2D);
+            AddTabButton(tabStrip, "Banks", ConsoleTab.Bank);
             AddTabButton(tabStrip, "Market", ConsoleTab.Market);
             AddTabButton(tabStrip, "Workers", ConsoleTab.Workers);
-            AddTabButton(tabStrip, "Properties", ConsoleTab.Property);
-            AddTabButton(tabStrip, "Multiplayer", ConsoleTab.Multiplayer);
+            AddTabButton(tabStrip, "Property", ConsoleTab.Property);
+            AddTabButton(tabStrip, "Multi", ConsoleTab.Multiplayer);
             AddTabButton(tabStrip, "Settings", ConsoleTab.Settings);
 
             _drawerContentRoot = UIBuilderHelper.CreatePanel("ContentRoot", _drawerPanel, new Color(0.09f, 0.12f, 0.17f, 0.95f),
                 new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.805f), Vector2.zero, Vector2.zero);
 
             _drawerPanel.gameObject.SetActive(false);
+
+            _landModals = canvasGo.AddComponent<LandSystemModals>();
+            _landModals.Initialize(
+                canvas.transform,
+                _land,
+                _economy,
+                SetStatusBanner,
+                _ => { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); },
+                () => OpenDrawerTab(ConsoleTab.OwnedLand));
+
+            _marketplacePanel = new LandMarketplacePanel(
+                _land,
+                _economy,
+                _permits,
+                _player,
+                _landModals,
+                SetStatusBanner,
+                () => { _drawerOpen = false; _drawerPanel.gameObject.SetActive(false); },
+                EnterConstructionModeForPlot,
+                RebuildActiveTab);
         }
 
         private void AddTabButton(Transform parent, string label, ConsoleTab tab)
@@ -273,6 +371,108 @@ namespace CivilEmpire.UI
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             return btn;
+        }
+
+        public void OpenDrawerTab(ConsoleTab tab)
+        {
+            if (this == null || _drawerPanel == null) return;
+            _activeTab = tab;
+            _drawerOpen = true;
+            _drawerPanel.gameObject.SetActive(true);
+            RebuildActiveTab();
+        }
+
+        private void OnPlotSelectedOpenMarket(PlotSelectedEvent evt)
+        {
+            if (this == null || _drawerPanel == null) return;
+            RefreshTopBar();
+            RefreshPlotExploreCard(evt.Plot);
+            if (_drawerOpen)
+            {
+                RebuildActiveTab();
+            }
+            else if (evt.Plot != null)
+            {
+                OpenDrawerTab(ConsoleTab.LandMarket);
+            }
+        }
+
+        private void RefreshPlotExploreCard(LandPlot plot)
+        {
+            _exploredPlot = plot;
+            if (_plotExploreCard == null) return;
+            if (plot == null)
+            {
+                _plotExploreCard.SetActive(false);
+                return;
+            }
+
+            _plotExploreStatusBar.color = plot.GetStatusColor();
+            string statusTxt = plot.OwnershipStatus.ToString().ToUpperInvariant();
+            _plotExploreText.text =
+                $"<b>{plot.PlotId}</b> • {plot.DisplayName}  [{statusTxt}]\n" +
+                $"District: {plot.DistrictName}  |  Zone: {plot.Zone}\n" +
+                $"Area: {plot.AreaSqm:N0} m² ({plot.LengthMeters:F0}x{plot.WidthMeters:F0}m)  |  Price: <color=#FFD166>${plot.MarketPrice:N0}</color>";
+
+            string localId = _land != null ? _land.LocalPlayerId : "local-player";
+            bool available = plot.OwnershipStatus == PlotOwnershipStatus.Available && string.IsNullOrEmpty(plot.OwnerId);
+            bool mine = plot.IsOwnedBy(localId);
+
+            if (available)
+            {
+                _plotExploreActionBtn.interactable = true;
+                _plotExploreActionBtn.GetComponent<Image>().color = new Color(0.14f, 0.56f, 0.30f);
+                _plotExploreActionText.text = $"BUY (${plot.MarketPrice:N0})";
+            }
+            else if (mine)
+            {
+                _plotExploreActionBtn.interactable = true;
+                _plotExploreActionBtn.GetComponent<Image>().color = new Color(0.76f, 0.44f, 0.10f);
+                _plotExploreActionText.text = "BUILD / CERT";
+            }
+            else
+            {
+                _plotExploreActionBtn.interactable = true;
+                _plotExploreActionBtn.GetComponent<Image>().color = new Color(0.36f, 0.38f, 0.42f);
+                _plotExploreActionText.text = statusTxt;
+            }
+
+            _plotExploreCard.SetActive(true);
+        }
+
+        private void OnExploreQuickActionClicked()
+        {
+            if (_exploredPlot == null || _land == null) return;
+            _land.SelectPlot(_exploredPlot);
+            string localId = _land.LocalPlayerId;
+            string localName = _player != null ? _player.PlayerName : "Alex Mercer";
+
+            if (_exploredPlot.OwnershipStatus == PlotOwnershipStatus.Available && string.IsNullOrEmpty(_exploredPlot.OwnerId))
+            {
+                _landModals?.OpenPurchaseConfirm(_exploredPlot, localId, localName);
+            }
+            else if (_exploredPlot.IsOwnedBy(localId))
+            {
+                EnterConstructionModeForPlot(_exploredPlot);
+            }
+            else
+            {
+                SetStatusBanner($"{_exploredPlot.PlotId} is {_exploredPlot.OwnershipStatus} and cannot be purchased.");
+                OpenDrawerTab(ConsoleTab.LandMarket);
+            }
+        }
+
+        private void EnterConstructionModeForPlot(LandPlot plot)
+        {
+            if (plot == null || _land == null) return;
+            if (!_land.CanPlayerBuildOnPlot(plot))
+            {
+                SetStatusBanner($"Construction blocked: you do not own {plot.PlotId}.");
+                return;
+            }
+            _land.SelectPlot(plot);
+            OpenDrawerTab(ConsoleTab.LandBuild);
+            SetStatusBanner($"Entered Construction Mode for {plot.DisplayName} ({plot.PlotId}).");
         }
 
         private void ToggleDrawer()
@@ -349,6 +549,8 @@ namespace CivilEmpire.UI
             ClearContentRoot();
             switch (_activeTab)
             {
+                case ConsoleTab.LandMarket: _marketplacePanel?.BuildMarketplaceTab(_drawerContentRoot, _drawerHeaderText); break;
+                case ConsoleTab.OwnedLand: _marketplacePanel?.BuildOwnedLandDashboardTab(_drawerContentRoot, _drawerHeaderText); break;
                 case ConsoleTab.LandBuild: BuildLandAndConstructionTab(); break;
                 case ConsoleTab.Architect2D: BuildArchitecture2DTab(); break;
                 case ConsoleTab.Bank: BuildBankTab(); break;
@@ -417,8 +619,16 @@ namespace CivilEmpire.UI
             {
                 UIBuilderHelper.CreateButton("BuyPlot", right, $"Buy Land (${sel.LandPrice:N0})", new Color(0.15f, 0.56f, 0.28f), () =>
                 {
-                    SetStatusBanner(_land.TryPurchasePlot(sel) ? $"Purchased {sel.DisplayName}!" : "Insufficient funds to purchase plot.");
-                    RebuildActiveTab();
+                    if (_landModals != null)
+                    {
+                        _landModals.OpenPurchaseConfirm(sel, _land.LocalPlayerId, _player != null ? _player.PlayerName : "Alex Mercer");
+                    }
+                    else
+                    {
+                        var res = _land.TryPurchasePlot(sel, _land.LocalPlayerId, _player != null ? _player.PlayerName : "Alex Mercer", string.Empty);
+                        SetStatusBanner(res.Message);
+                        RebuildActiveTab();
+                    }
                 }, 17);
             }
 

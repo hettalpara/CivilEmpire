@@ -60,6 +60,8 @@ namespace CivilEmpire.Core
                 ZoneType.Residential => 1.32,
                 ZoneType.Commercial => 1.48,
                 ZoneType.Industrial => 1.40,
+                ZoneType.Agricultural => 1.24,
+                ZoneType.MixedUse => 1.44,
                 _ => 1.30
             };
 
@@ -75,6 +77,8 @@ namespace CivilEmpire.Core
                 ZoneType.Residential => 0.012,
                 ZoneType.Commercial => 0.018,
                 ZoneType.Industrial => 0.015,
+                ZoneType.Agricultural => 0.010,
+                ZoneType.MixedUse => 0.016,
                 _ => 0.012
             };
             return Math.Round(propertyValue * yieldRate, 2);

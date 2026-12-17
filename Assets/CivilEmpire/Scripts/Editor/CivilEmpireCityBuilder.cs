@@ -26,6 +26,7 @@ namespace CivilEmpire.Editor
         private const string CityMatDir = "Assets/CivilEmpire/Materials/City";
         private const string CityTexDir = "Assets/CivilEmpire/Materials/City/Textures";
         private const string CityPrefabDir = "Assets/CivilEmpire/Prefabs/City";
+        private const string LandPrefabDir = "Assets/CivilEmpire/Prefabs/Land";
         private const string Phase1PrefabDir = "Assets/CivilEmpire/Prefabs/Phase1";
         private const string Phase1MatDir = "Assets/CivilEmpire/Materials/Phase1";
 
@@ -40,6 +41,7 @@ namespace CivilEmpire.Editor
             EnsureDir(CityMatDir);
             EnsureDir(CityTexDir);
             EnsureDir(CityPrefabDir);
+            EnsureDir(LandPrefabDir);
             EnsureDir(Phase1PrefabDir);
             EnsureDir(Phase1MatDir);
 
@@ -78,6 +80,15 @@ namespace CivilEmpire.Editor
                 ["MAT_LampLED"] = CreateEmissiveMaterial("MAT_City_LampLED", new Color(1.0f, 0.96f, 0.84f), new Color(1.0f, 0.92f, 0.72f) * 2.2f),
                 ["MAT_GateBeacon"] = CreateEmissiveMaterial("MAT_City_GateBeacon", new Color(1.0f, 0.65f, 0.08f), new Color(1.0f, 0.55f, 0.05f) * 2.0f),
                 ["MAT_ComSign"] = CreateEmissiveMaterial("MAT_City_ComSign", new Color(0.98f, 0.80f, 0.22f), new Color(0.95f, 0.75f, 0.20f) * 1.4f),
+                // Phase 4 Land Asset PBR Materials
+                ["MAT_Concrete"] = CreatePbrMaterial("MAT_Land_Concrete", new Color(0.68f, 0.69f, 0.70f), texConcrete, 0.0f, 0.22f),
+                ["MAT_DarkSteel"] = CreatePbrMaterial("MAT_Land_DarkSteel", new Color(0.22f, 0.25f, 0.30f), null, 0.80f, 0.55f),
+                ["MAT_GalvanizedSteel"] = CreatePbrMaterial("MAT_Land_GalvSteel", new Color(0.62f, 0.66f, 0.70f), null, 0.78f, 0.62f),
+                ["MAT_SafetyYellow"] = CreatePbrMaterial("MAT_Land_SafetyYellow", new Color(0.95f, 0.74f, 0.10f), null, 0.12f, 0.55f),
+                ["MAT_PlotStatusAccent"] = CreateEmissiveMaterial("MAT_Land_StatusAccent", new Color(0.16f, 0.80f, 0.36f), new Color(0.08f, 0.36f, 0.14f)),
+                ["MAT_SignPanelWhite"] = CreatePbrMaterial("MAT_Land_SignWhite", new Color(0.94f, 0.95f, 0.96f), null, 0.0f, 0.45f),
+                ["MAT_AsphaltApron"] = CreatePbrMaterial("MAT_Land_AsphaltApron", Color.white, texAsphalt, 0.0f, 0.20f),
+                ["MAT_FenceMesh"] = CreatePbrMaterial("MAT_Land_FenceMesh", new Color(0.42f, 0.46f, 0.50f), texMetal, 0.55f, 0.48f),
             };
 
             AssetDatabase.SaveAssets();
@@ -185,7 +196,17 @@ namespace CivilEmpire.Editor
                 new BoxSpec(new Vector3(0f, 1.5f, 0f), new Vector3(2.5f, 3.0f, 6.6f)),
                 "HaulMaster Dump Truck", "Heavy Machinery", "Heavy-duty earthwork and aggregate hauler with ribbed steel tipper bed.", "Payload: 18 Metric Tons");
 
-            // Construction Plot Base Prefab (22m x 22m Blender mesh)
+            // Phase 4 Blender Land Plot Assets & Prefabs
+            BuildLandPropPrefab("PFB_LandSaleBoard", "Assets/CivilEmpire/Models/Land/LandSaleBoard.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.35f, 0f), new Vector3(2.1f, 2.7f, 0.4f)));
+            BuildLandPropPrefab("PFB_PlotBoundaryMarker", "Assets/CivilEmpire/Models/Land/PlotBoundaryMarker.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.55f, 0f), new Vector3(0.55f, 1.1f, 0.55f)));
+            BuildLandPropPrefab("PFB_PlotEntranceApron", "Assets/CivilEmpire/Models/Land/PlotEntranceApron.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.045f, 0f), new Vector3(5.6f, 0.09f, 3.2f)));
+            BuildLandPropPrefab("PFB_ConstructionBoundaryFence", "Assets/CivilEmpire/Models/Land/ConstructionBoundaryFence.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.0f, 0f), new Vector3(4.0f, 2.0f, 0.30f)));
+
+            // Construction Plot Base Prefab (22m x 22m Blender mesh + Markers, Fence, Entrance, Sale Board)
             BuildConstructionPlotBasePrefab(pbrMap);
 
             // Also keep Phase1 Prefabs folder up-to-date so legacy references get upgraded models & materials!
@@ -451,7 +472,7 @@ namespace CivilEmpire.Editor
             // CityTerrainRoot prevents CityWorldBootstrap from generating fallback cubes!
             var terrainRoot = new GameObject("CityTerrainRoot");
 
-            GameObject terrainGo = CreateCityTerrain("CityTerrain", CivilCityTerrainPath, 300f, 20f, 95f, -95f, 95f, -95f, 95f);
+            GameObject terrainGo = CreateCityTerrain("CityTerrain", CivilCityTerrainPath, 300f, 20f, 115f, -115f, 115f, -115f, 115f);
             terrainGo.transform.SetParent(terrainRoot.transform, true);
             terrainGo.isStatic = true;
 
@@ -535,7 +556,7 @@ namespace CivilEmpire.Editor
                 new Vector3(-14f, 0f, 10f), new Vector3(14f, 0f, 10f),
                 new Vector3(-54f, 0f, 10f), new Vector3(54f, 0f, 10f),
                 new Vector3(-54f, 0f, 54f), new Vector3(54f, 0f, 54f),
-                new Vector3(-82f, 0f, -20f), new Vector3(82f, 0f, -20f),
+                new Vector3(-82f, 0f, -6f), new Vector3(82f, 0f, -6f),
                 new Vector3(-14f, 0f, 78f), new Vector3(14f, 0f, 78f)
             })
             {
@@ -551,19 +572,56 @@ namespace CivilEmpire.Editor
                 PlacePrefab("PFB_PineTree", treeRoot.transform, pp, pp.z * 19f, true);
             }
 
-            // 9 Interactive Land Plots across 3 Zoned Districts (using Blender ConstructionPlotBase!)
+            // 13 Interactive Land Plots across all 5 Categories & 4 Visual States
             var plotsRoot = new GameObject("CityPlotsRoot");
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-01", "Oakwood Lot 01", ZoneType.Residential, new Vector3(-24f, 0f, 22f), 3, 42000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-02", "Oakwood Lot 02", ZoneType.Residential, new Vector3(-48f, 0f, 22f), 4, 48000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-03", "Oakwood Villa Lot", ZoneType.Residential, new Vector3(-24f, 0f, 46f), 4, 54000);
+            // Residential (3)
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-01", "Oakwood Lot 01", "Oakwood Residential District", ZoneType.Residential,
+                new Vector3(-24f, 0f, 22f), new Vector2(22f, 22f), 3, 42000, 42000, PlotOwnershipStatus.Available, "", "",
+                "Oakwood North Ave (2-Lane)", "Max 3 floors • Single/Multi-family residential");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-02", "Oakwood Lot 02", "Oakwood Residential District", ZoneType.Residential,
+                new Vector3(-48f, 0f, 22f), new Vector2(24f, 22f), 4, 46000, 48000, PlotOwnershipStatus.Available, "", "",
+                "Oakwood West Loop (2-Lane)", "Max 4 floors • 3m front setback");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-RES-03", "Oakwood Villa Lot", "Oakwood Residential District", ZoneType.Residential,
+                new Vector3(-24f, 0f, 46f), new Vector2(26f, 24f), 4, 52000, 54000, PlotOwnershipStatus.Available, "", "",
+                "Oakwood Terrace (Paved)", "Max 4 floors • Garden frontage required");
 
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-01", "Metro Plaza 01", ZoneType.Commercial, new Vector3(24f, 0f, 22f), 8, 86000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-02", "Metro Tower Site", ZoneType.Commercial, new Vector3(48f, 0f, 22f), 10, 115000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-03", "Harbor Retail Lot", ZoneType.Commercial, new Vector3(24f, 0f, 46f), 6, 78000);
+            // Commercial (3)
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-01", "Metro Plaza 01", "Metro Commercial Plaza", ZoneType.Commercial,
+                new Vector3(24f, 0f, 22f), new Vector2(22f, 22f), 8, 82000, 86000, PlotOwnershipStatus.Available, "", "",
+                "Metro Boulevard East (4-Lane)", "Max 8 floors • Retail & office mixed facade");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-02", "Metro Tower Site", "Metro Commercial Plaza", ZoneType.Commercial,
+                new Vector3(48f, 0f, 22f), new Vector2(28f, 24f), 10, 110000, 115000, PlotOwnershipStatus.Available, "", "",
+                "Metro Financial Crossing", "Max 10 floors • Structural steel core required");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-COM-03", "Harbor Retail Lot", "Metro Commercial Plaza", ZoneType.Commercial,
+                new Vector3(24f, 0f, 46f), new Vector2(22f, 22f), 6, 75000, 78000, PlotOwnershipStatus.Available, "", "",
+                "North Plaza Avenue", "Max 6 floors • Customer parking bay");
 
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-01", "Ironworks Yard 01", ZoneType.Industrial, new Vector3(-36f, 0f, -38f), 3, 62000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-02", "Logistics Hub 02", ZoneType.Industrial, new Vector3(24f, 0f, -38f), 3, 68000);
-            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-03", "Foundry Depot 03", ZoneType.Industrial, new Vector3(48f, 0f, -38f), 3, 74000);
+            // Industrial (3 - includes 1 Reserved yellow showcase)
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-01", "Ironworks Yard 01", "Ironworks Industrial Park", ZoneType.Industrial,
+                new Vector3(-36f, 0f, -38f), new Vector2(24f, 22f), 3, 60000, 62000, PlotOwnershipStatus.Available, "", "",
+                "Ironworks Heavy Freight Rd", "Max 3 floors • Heavy truck bay clearance");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-02", "Logistics Hub 02", "Ironworks Industrial Park", ZoneType.Industrial,
+                new Vector3(24f, 0f, -38f), new Vector2(26f, 22f), 3, 65000, 68000, PlotOwnershipStatus.Available, "", "",
+                "South Logistics Parkway", "Max 3 floors • Hazardous buffer 2m");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-IND-03", "Foundry Depot 03", "Ironworks Industrial Park", ZoneType.Industrial,
+                new Vector3(48f, 0f, -38f), new Vector2(24f, 24f), 3, 72000, 74000, PlotOwnershipStatus.Reserved, "city-tender", "Municipal Tender",
+                "South Freight Spur", "Reserved by municipal infrastructure contract");
+
+            // Agricultural (2 - includes 1 Owned by rival red showcase)
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-AGR-01", "Greenbelt Farm Lot 01", "Greenbelt Agricultural Belt", ZoneType.Agricultural,
+                new Vector3(-88f, 0f, -24f), new Vector2(26f, 24f), 2, 30000, 32000, PlotOwnershipStatus.Available, "", "",
+                "West Greenbelt Road (Paved)", "Max 2 floors • Agro-storage & greenhouse permitted");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-AGR-02", "Riverbend Orchard 02", "Greenbelt Agricultural Belt", ZoneType.Agricultural,
+                new Vector3(-88f, 0f, -50f), new Vector2(24f, 24f), 2, 35000, 36000, PlotOwnershipStatus.Owned, "rival-corp-01", "Apex Rival Holdings",
+                "West Farm Access Lane", "Max 2 floors • Owned by Apex Rival Holdings");
+
+            // Mixed-Use (2 - includes 1 Unavailable grey showcase)
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-MIX-01", "Crosstown Commons 01", "Crosstown Mixed-Use Corridor", ZoneType.MixedUse,
+                new Vector3(88f, 0f, -24f), new Vector2(24f, 22f), 6, 66000, 69000, PlotOwnershipStatus.Available, "", "",
+                "East Crosstown Boulevard", "Max 6 floors • Ground commercial + upper housing");
+            CreateCityLandPlot(plotsRoot.transform, "PLOT-MIX-02", "Civic Transit Reserve", "Crosstown Mixed-Use Corridor", ZoneType.MixedUse,
+                new Vector3(88f, 0f, -50f), new Vector2(22f, 22f), 6, 80000, 82000, PlotOwnershipStatus.Unavailable, "", "",
+                "East Transit Corridor", "Unavailable — Reserved for municipal transit substation");
 
             // 4 Drivable Construction Vehicles
             var vehRoot = new GameObject("VehiclesRoot");
@@ -764,17 +822,38 @@ namespace CivilEmpire.Editor
             return prefab;
         }
 
+        private static GameObject BuildLandPropPrefab(string prefabName, string fbxPath, Dictionary<string, Material> pbrMap, BoxSpec colliderSpec)
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var root = new GameObject(prefabName);
+            if (fbx != null)
+            {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx, root.transform);
+                model.name = "Model";
+                RemapMaterials(model, pbrMap);
+            }
+            AddBoxCol(root, colliderSpec.Center, colliderSpec.Size);
+
+            string path = $"{LandPrefabDir}/{prefabName}.prefab";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
         private static GameObject BuildConstructionPlotBasePrefab(Dictionary<string, Material> pbrMap)
         {
             var fbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/CivilEmpire/Models/Construction/ConstructionPlotBase.fbx");
-            var signPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{CityPrefabDir}/PFB_InfoSignboard.prefab");
+            var boardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{LandPrefabDir}/PFB_LandSaleBoard.prefab");
+            var markerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{LandPrefabDir}/PFB_PlotBoundaryMarker.prefab");
+            var apronPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{LandPrefabDir}/PFB_PlotEntranceApron.prefab");
+            var fencePrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{LandPrefabDir}/PFB_ConstructionBoundaryFence.prefab");
+
             var root = new GameObject("PFB_ConstructionPlotBase");
 
             if (fbx != null)
             {
                 var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx, root.transform);
                 model.name = "Model";
-                // Rotate 180 deg around Unity Y while preserving FBX Z-up conversion
                 model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * model.transform.localRotation;
                 RemapMaterials(model, pbrMap);
             }
@@ -782,20 +861,57 @@ namespace CivilEmpire.Editor
             // Solid walkable gravel pad collider (non-trigger)
             AddBoxCol(root, new Vector3(0f, 0.04f, 0f), new Vector3(22f, 0.08f, 22f));
 
-            // Interaction trigger zone covering the plot
+            // Interaction trigger zone covering the plot & roadside entrance
             var trigger = root.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
-            trigger.center = new Vector3(0f, 1.5f, 0f);
-            trigger.size = new Vector3(22f, 3.0f, 22f);
+            trigger.center = new Vector3(0f, 1.5f, -0.5f);
+            trigger.size = new Vector3(23f, 3.0f, 24f);
 
-            if (signPrefab != null)
+            // Roadside Driveway Entrance Apron (South boundary center)
+            if (apronPrefab != null)
             {
-                var sign = (GameObject)PrefabUtility.InstantiatePrefab(signPrefab, root.transform);
-                sign.name = "PlotDeedSignboard";
-                sign.transform.localPosition = new Vector3(5.4f, 0f, -10.5f);
-                sign.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                var oldInter = sign.GetComponent<InteractableObject>();
-                if (oldInter != null) Object.DestroyImmediate(oldInter);
+                var apron = (GameObject)PrefabUtility.InstantiatePrefab(apronPrefab, root.transform);
+                apron.name = "PlotEntranceApron";
+                apron.transform.localPosition = new Vector3(0f, 0f, -11.4f);
+            }
+
+            // Dedicated Land Sale & Plot Info Board near roadside entrance
+            if (boardPrefab != null)
+            {
+                var board = (GameObject)PrefabUtility.InstantiatePrefab(boardPrefab, root.transform);
+                board.name = "PlotSaleBoard";
+                board.transform.localPosition = new Vector3(5.2f, 0f, -10.8f);
+            }
+
+            // 4 Corner Survey Boundary Markers with emissive status bands
+            if (markerPrefab != null)
+            {
+                Vector3[] corners =
+                {
+                    new Vector3(-10.8f, 0f, -10.8f),
+                    new Vector3(10.8f, 0f, -10.8f),
+                    new Vector3(-10.8f, 0f, 10.8f),
+                    new Vector3(10.8f, 0f, 10.8f)
+                };
+                for (int i = 0; i < corners.Length; i++)
+                {
+                    var m = (GameObject)PrefabUtility.InstantiatePrefab(markerPrefab, root.transform);
+                    m.name = $"BoundaryCornerMarker_{i + 1}";
+                    m.transform.localPosition = corners[i];
+                }
+            }
+
+            // Modular Perimeter Boundary Fences (flanking West, East & North; leaving South driveway clear)
+            if (fencePrefab != null)
+            {
+                var fW1 = (GameObject)PrefabUtility.InstantiatePrefab(fencePrefab, root.transform);
+                fW1.transform.SetLocalPositionAndRotation(new Vector3(-11f, 0f, -4f), Quaternion.Euler(0f, 90f, 0f));
+                var fW2 = (GameObject)PrefabUtility.InstantiatePrefab(fencePrefab, root.transform);
+                fW2.transform.SetLocalPositionAndRotation(new Vector3(-11f, 0f, 4f), Quaternion.Euler(0f, 90f, 0f));
+                var fE1 = (GameObject)PrefabUtility.InstantiatePrefab(fencePrefab, root.transform);
+                fE1.transform.SetLocalPositionAndRotation(new Vector3(11f, 0f, -4f), Quaternion.Euler(0f, 90f, 0f));
+                var fE2 = (GameObject)PrefabUtility.InstantiatePrefab(fencePrefab, root.transform);
+                fE2.transform.SetLocalPositionAndRotation(new Vector3(11f, 0f, 4f), Quaternion.Euler(0f, 90f, 0f));
             }
 
             var inter = root.AddComponent<InteractableObject>();
@@ -834,7 +950,22 @@ namespace CivilEmpire.Editor
             }
         }
 
-        private static void CreateCityLandPlot(Transform parent, string id, string title, ZoneType zone, Vector3 pos, int maxFloors, double price)
+        private static void CreateCityLandPlot(
+            Transform parent,
+            string id,
+            string title,
+            string district,
+            ZoneType zone,
+            Vector3 pos,
+            Vector2 dims,
+            int maxFloors,
+            double basePrice,
+            double marketPrice,
+            PlotOwnershipStatus status,
+            string ownerId,
+            string ownerName,
+            string roadAccess,
+            string restrictions)
         {
             var basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{CityPrefabDir}/PFB_ConstructionPlotBase.prefab");
             GameObject go = basePrefab != null
@@ -853,7 +984,8 @@ namespace CivilEmpire.Editor
             if (padRenderer == null) padRenderer = go.GetComponentInChildren<Renderer>();
 
             var plot = go.AddComponent<LandPlot>();
-            plot.Configure(id, title, zone, new Vector2(22f, 22f), maxFloors, price, padRenderer);
+            plot.ConfigureDetailed(id, title, district, zone, dims, maxFloors, basePrice, marketPrice,
+                status, ownerId, ownerName, roadAccess, restrictions, padRenderer);
             go.AddComponent<ConstructionSite>();
             go.AddComponent<Blueprint3DPreviewer>();
         }

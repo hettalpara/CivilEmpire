@@ -9,7 +9,9 @@ import {
   InventoryEntity,
   LandPlotEntity,
   LoanEntity,
+  OwnershipCertificateEntity,
   PlayerEntity,
+  TransactionRecordEntity,
 } from './database/entities';
 import { EconomyService } from './services/economy.service';
 import { MultiplayerGateway } from './services/multiplayer.gateway';
@@ -28,6 +30,8 @@ const dbImports =
             InventoryEntity,
             ContractEntity,
             AntiCheatEventEntity,
+            TransactionRecordEntity,
+            OwnershipCertificateEntity,
           ],
           synchronize: true,
         }),
@@ -38,6 +42,8 @@ const dbImports =
           InventoryEntity,
           ContractEntity,
           AntiCheatEventEntity,
+          TransactionRecordEntity,
+          OwnershipCertificateEntity,
         ]),
       ]
     : [];

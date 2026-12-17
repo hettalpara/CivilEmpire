@@ -21,6 +21,7 @@ namespace CivilEmpire.Tests.PlayMode
         [UnityTest]
         public IEnumerator FullGameplayLoop_LandLoanMarketPermit10StagesAndSell_Succeeds()
         {
+            new LandRegistrySaveService().Delete();
             var host = new GameObject("TestBootstrap");
             var boot = host.AddComponent<CityWorldBootstrap>();
             yield return null;
@@ -85,6 +86,7 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.IsTrue(props.TrySellProperty(site, out double proceeds, out _));
             Assert.Greater(proceeds, 50_000);
 
+            new LandRegistrySaveService().Delete();
             Object.Destroy(host);
         }
     }

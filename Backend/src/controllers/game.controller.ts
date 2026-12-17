@@ -71,6 +71,18 @@ export class GameController {
     return this.economy.listPlots();
   }
 
+  @Get('transactions')
+  async listTransactions(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.economy.listTransactions(playerId);
+  }
+
+  @Get('certificates')
+  async listCertificates(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.economy.listCertificates(playerId);
+  }
+
   @Post('plots/:plotId/purchase')
   async purchasePlot(
     @Req() req: { headers: Record<string, string | undefined> },

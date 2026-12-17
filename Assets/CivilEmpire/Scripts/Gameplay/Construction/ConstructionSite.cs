@@ -84,9 +84,16 @@ namespace CivilEmpire.Construction
 
             if (economy == null || economy.ActiveMode != GameModeType.FreeBuild)
             {
+                var landMgr = FindAnyObjectByType<LandManager>();
+                string playerId = landMgr != null ? landMgr.LocalPlayerId : "local-player";
                 if (!_plot.IsOwned)
                 {
                     message = "Purchase this land plot first.";
+                    return false;
+                }
+                if (!_plot.IsOwnedBy(playerId))
+                {
+                    message = $"Construction blocked: {_plot.PlotId} belongs to {_plot.OwnerName}.";
                     return false;
                 }
                 var compliance = permits != null ? permits.GetRecord(_plot.PlotId) : null;
