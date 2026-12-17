@@ -5,10 +5,8 @@ using UnityEngine;
 
 namespace CivilEmpire.World
 {
-    public interface IInteractable
+    public interface IInteractable : IWorldInteractable
     {
-        string InteractionPrompt { get; }
-        void Interact(GameObject interactor);
     }
 
     public readonly struct WeatherChangedEvent : IGameEvent

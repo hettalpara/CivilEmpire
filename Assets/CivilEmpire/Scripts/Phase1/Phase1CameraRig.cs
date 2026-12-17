@@ -43,6 +43,7 @@ namespace CivilEmpire.Phase1
         public CameraViewMode Mode => mode;
         public Camera TargetCamera => targetCamera;
         public float Yaw => _yaw;
+        public float ThirdPersonDistance => thirdPersonDistance;
 
         private void Awake()
         {
@@ -56,6 +57,18 @@ namespace CivilEmpire.Phase1
             targetPivot = pivot;
             if (cam != null) targetCamera = cam;
             if (targetPivot != null) _yaw = targetPivot.eulerAngles.y;
+        }
+
+        public void SetThirdPersonDistance(float dist)
+        {
+            thirdPersonDistance = Mathf.Clamp(dist, minDistance, maxDistance);
+        }
+
+        public void SetYawPitch(float yaw, float pitch)
+        {
+            _yaw = yaw;
+            _pitch = Mathf.Clamp(pitch, -65f, 65f);
+            _smoothedRotation = Quaternion.Euler(_pitch, _yaw, 0f);
         }
 
         public void SetMode(CameraViewMode nextMode)

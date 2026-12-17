@@ -23,27 +23,33 @@ namespace CivilEmpire.Player
         [SerializeField] private CameraViewMode mode = CameraViewMode.ThirdPerson;
         [SerializeField] private float lookSensitivity = 0.22f;
         [SerializeField] private float thirdPersonDistance = 6.5f;
-        [SerializeField] private float minZoom = 3.0f;
+        [SerializeField] private float minZoom = 2.8f;
         [SerializeField] private float maxZoom = 18.0f;
         [SerializeField] private float freeCamSpeed = 24f;
-        [SerializeField] private Vector3 firstPersonOffset = new(0f, 1.62f, 0.12f);
-        [SerializeField] private Vector3 thirdPersonPivotOffset = new(0f, 1.45f, 0f);
+        [SerializeField] private float positionSmoothTime = 0.06f;
+        [SerializeField] private float rotationSmoothSpeed = 24f;
+        [SerializeField] private Vector3 firstPersonOffset = new(0f, 1.66f, 0.10f);
+        [SerializeField] private Vector3 thirdPersonPivotOffset = new(0f, 1.48f, 0f);
         [SerializeField] private LayerMask collisionMask = ~0;
 
         private float _yaw;
         private float _pitch = 16f;
         private Vector2 _pendingTouchLook;
         private Vector3 _freeCamPos;
+        private Vector3 _positionVelocity;
+        private Quaternion _smoothedRotation;
 
         public CameraViewMode Mode => mode;
         public Camera TargetCamera => targetCamera;
         public float Yaw => _yaw;
+        public float ThirdPersonDistance => thirdPersonDistance;
 
         private void Awake()
         {
             if (targetCamera == null) targetCamera = Camera.main;
             if (targetPivot != null) _yaw = targetPivot.eulerAngles.y;
             _freeCamPos = transform.position;
+            _smoothedRotation = Quaternion.Euler(_pitch, _yaw, 0f);
         }
 
         public void BindTarget(Transform pivot, Camera cam = null)
@@ -54,6 +60,16 @@ namespace CivilEmpire.Player
             {
                 _yaw = targetPivot.eulerAngles.y;
             }
+        }
+
+        public void SetThirdPersonDistance(float distance)
+        {
+            thirdPersonDistance = Mathf.Clamp(distance, minZoom, maxZoom);
+        }
+
+        public void ToggleFirstThirdPerson()
+        {
+            SetMode(mode == CameraViewMode.ThirdPerson ? CameraViewMode.FirstPerson : CameraViewMode.ThirdPerson);
         }
 
         public void SetMode(CameraViewMode nextMode)
@@ -131,11 +147,16 @@ namespace CivilEmpire.Player
             }
 
             _yaw += look.x * lookSensitivity;
-            _pitch = Mathf.Clamp(_pitch - look.y * lookSensitivity, -65f, 75f);
+            float pitchMin = mode == CameraViewMode.FirstPerson ? -75f : -28f;
+            float pitchMax = mode == CameraViewMode.FirstPerson ? 75f : 65f;
+            _pitch = Mathf.Clamp(_pitch - look.y * lookSensitivity, pitchMin, pitchMax);
+
+            Quaternion targetRot = Quaternion.Euler(_pitch, _yaw, 0f);
+            _smoothedRotation = Quaternion.Slerp(_smoothedRotation, targetRot, Mathf.Clamp01(rotationSmoothSpeed * Time.deltaTime));
 
             if (mode == CameraViewMode.FreeCamera)
             {
-                targetCamera.transform.SetPositionAndRotation(_freeCamPos, Quaternion.Euler(_pitch, _yaw, 0f));
+                targetCamera.transform.SetPositionAndRotation(_freeCamPos, _smoothedRotation);
                 return;
             }
 
@@ -144,13 +165,12 @@ namespace CivilEmpire.Player
             if (mode == CameraViewMode.FirstPerson)
             {
                 Vector3 eyePos = targetPivot.position + firstPersonOffset;
-                targetCamera.transform.SetPositionAndRotation(eyePos, Quaternion.Euler(_pitch, _yaw, 0f));
+                targetCamera.transform.SetPositionAndRotation(eyePos, _smoothedRotation);
             }
             else
             {
                 Vector3 pivot = targetPivot.position + thirdPersonPivotOffset;
-                Quaternion orbit = Quaternion.Euler(_pitch, _yaw, 0f);
-                Vector3 desiredPos = pivot - orbit * Vector3.forward * thirdPersonDistance;
+                Vector3 desiredPos = pivot - _smoothedRotation * Vector3.forward * thirdPersonDistance;
 
                 Vector3 dir = desiredPos - pivot;
                 float dist = dir.magnitude;
@@ -162,7 +182,8 @@ namespace CivilEmpire.Player
                     }
                 }
 
-                targetCamera.transform.SetPositionAndRotation(desiredPos, orbit);
+                Vector3 smoothPos = Vector3.SmoothDamp(targetCamera.transform.position, desiredPos, ref _positionVelocity, positionSmoothTime);
+                targetCamera.transform.SetPositionAndRotation(smoothPos, _smoothedRotation);
             }
         }
     }

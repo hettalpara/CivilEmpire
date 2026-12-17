@@ -85,6 +85,7 @@ namespace CivilEmpire.UI
         {
             EventBus.Subscribe<EconomyChangedEvent>(_ => RefreshTopBar());
             EventBus.Subscribe<RoleChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<PlayerProfileChangedEvent>(_ => RefreshTopBar());
             EventBus.Subscribe<CameraModeChangedEvent>(_ => RefreshTopBar());
             EventBus.Subscribe<WeatherChangedEvent>(_ => RefreshTopBar());
             EventBus.Subscribe<BackendConnectionChangedEvent>(_ => RefreshTopBar());
@@ -202,6 +203,20 @@ namespace CivilEmpire.UI
             jmpRt.offsetMin = new Vector2(-365, 78);
             jmpRt.offsetMax = new Vector2(-250, 150);
 
+            var runBtn = CreateAnchoredButton(canvas.transform, "SprintBtn", "RUN",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Color(0.32f, 0.38f, 0.46f),
+                () =>
+                {
+                    if (_player != null)
+                    {
+                        _player.ToggleSprint();
+                        SetStatusBanner(_player.IsSprintToggled ? "Sprint Mode: ON" : "Sprint Mode: OFF");
+                    }
+                }, 18);
+            var sprRt = runBtn.GetComponent<RectTransform>();
+            sprRt.offsetMin = new Vector2(-365, 165);
+            sprRt.offsetMax = new Vector2(-250, 235);
+
             // 6. Tabbed Management Console Drawer (Center overlay, toggled)
             _drawerPanel = UIBuilderHelper.CreatePanel("ManagementConsole", canvas.transform, new Color(0.07f, 0.09f, 0.13f, 0.96f),
                 new Vector2(0.06f, 0.08f), new Vector2(0.94f, 0.89f), Vector2.zero, Vector2.zero);
@@ -303,16 +318,16 @@ namespace CivilEmpire.UI
         private void RefreshTopBar()
         {
             if (_topStatsText == null) return;
-            string cash = _economy != null ? $"${_economy.CashBalance:N0}" : "$0";
-            string credit = _economy != null ? _economy.CreditScore.ToString() : "600";
-            string tier = _economy != null ? _economy.CurrentTier.ToString() : "Solo";
-            string role = _player != null ? (_player.CurrentRole == PlayerRole.OwnerEngineer ? "Owner" : "Worker") : "Owner";
-            string mode = _economy != null ? _economy.ActiveMode.ToString() : "Career";
+            string pname = _player != null ? _player.PlayerName : "Alex Mercer";
+            int totalXp = _player != null ? _player.PlayerXp : 0;
+            PlayerProfileSaveService.GetLevelProgress(totalXp, out int lvl, out int xpCur, out int xpNext, out _);
+            string loc = _player != null ? _player.CurrentLocationName : "Central Civic Avenue";
+            string cash = _economy != null ? $"${_economy.CashBalance:N0}" : "$150,000";
+            string role = _player != null ? (_player.CurrentRole == PlayerRole.OwnerEngineer ? "Engineer" : "Worker") : "Engineer";
             string cam = _cameraRig != null ? _cameraRig.Mode.ToString() : "TPS";
-            string net = _api != null && _api.IsOnline ? "ONLINE" : "LOCAL";
             string weather = _world != null ? _world.CurrentWeather.ToString() : "Clear";
 
-            _topStatsText.text = $"Cash: {cash} | Credit: {credit} | {tier} | {mode} | {role} | {cam} | {weather} | {net}";
+            _topStatsText.text = $"<b>{pname}</b> (LVL {lvl} | {xpCur}/{xpNext} XP) | Cash: {cash} | {loc} | {role} | {cam} | {weather}";
             if (_workBtnLabel != null && _land != null && _land.SelectedPlot != null)
             {
                 var site = _land.SelectedPlot.GetComponent<ConstructionSite>();

@@ -16,10 +16,10 @@ namespace CivilEmpire.Phase1
     }
 
     /// <summary>
-    /// Reusable interaction component for Phase 1 world objects (empty land plot, signboards,
+    /// Reusable interaction component for world objects (empty land plot, signboards,
     /// construction equipment, material stacks, boundary gates, and trees).
     /// </summary>
-    public sealed class InteractableObject : MonoBehaviour
+    public sealed class InteractableObject : MonoBehaviour, IWorldInteractable
     {
         [Header("Object Details")]
         [SerializeField] private string objectName = "Construction Object";
@@ -42,6 +42,7 @@ namespace CivilEmpire.Phase1
         public bool IsLandPlot => isLandPlot;
         public string PlotCode => plotCode;
         public string TargetSceneName => targetSceneName;
+        public string InteractionPrompt => $"Inspect {objectName} ({category})";
         public int TimesInspected { get; private set; }
 
         public void Configure(string title, string cat, string desc, string specs, float radius = 4.0f)

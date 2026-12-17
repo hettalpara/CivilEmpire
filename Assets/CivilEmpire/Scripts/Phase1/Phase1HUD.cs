@@ -8,8 +8,9 @@ using UnityEngine.UI;
 namespace CivilEmpire.Phase1
 {
     /// <summary>
-    /// Phase 1 mobile HUD: Joystick, Run/Jump/Camera-Switch/Interact buttons, camera rotation pad,
-    /// proximity prompt, object inspection card, and live Player Information Panel.
+    /// Modern AAA Construction Simulator Mobile HUD:
+    /// Player Name, Level, XP progress bar, Money, Location, Role/Character switch,
+    /// Joystick, Camera Look Pad, Jump/Run/Interact/Camera-Switch buttons, and Inspection Modal.
     /// </summary>
     public sealed class Phase1HUD : MonoBehaviour
     {
@@ -17,9 +18,15 @@ namespace CivilEmpire.Phase1
         private Phase1CameraRig _cameraRig;
         private GraphicsQualityService _quality;
 
-        private Text _playerInfoText;
+        private Text _playerNameRoleText;
+        private Text _playerLevelText;
+        private RectTransform _xpFillRt;
+        private Text _xpDetailText;
+        private Text _moneyLocationText;
+
         private Text _qualityLabel;
         private Text _cameraBtnText;
+        private Text _roleBtnText;
         private Text _runBtnText;
         private Image _runBtnImage;
         private Button _interactButton;
@@ -36,6 +43,9 @@ namespace CivilEmpire.Phase1
         private Text _travelSceneBtnText;
         private string _pendingTargetScene;
 
+        private float _toastTimer;
+        private string _customToast;
+
         private static Font UiFont => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
         private void Awake()
@@ -49,6 +59,7 @@ namespace CivilEmpire.Phase1
         private void OnEnable()
         {
             EventBus.Subscribe<Phase1PlayerStatsChangedEvent>(_ => RefreshPlayerInfo());
+            EventBus.Subscribe<PlayerProfileChangedEvent>(_ => RefreshPlayerInfo());
             EventBus.Subscribe<Phase1CameraChangedEvent>(_ => RefreshCameraLabel());
             EventBus.Subscribe<Phase1FocusChangedEvent>(OnFocusChanged);
             EventBus.Subscribe<Phase1ObjectInteractedEvent>(OnObjectInteracted);
@@ -59,6 +70,7 @@ namespace CivilEmpire.Phase1
         {
             RefreshPlayerInfo();
             RefreshCameraLabel();
+            RefreshRoleLabel();
             RefreshRunButton();
             RefreshQualityLabel();
             SetProximityText(null);
@@ -66,6 +78,15 @@ namespace CivilEmpire.Phase1
 
         private void Update()
         {
+            if (_toastTimer > 0f)
+            {
+                _toastTimer -= Time.deltaTime;
+                if (_toastTimer <= 0f)
+                {
+                    _customToast = null;
+                    SetProximityText(_player != null ? _player.FocusedTarget : null);
+                }
+            }
             if (_player != null) RefreshPlayerInfo();
         }
 
@@ -87,7 +108,6 @@ namespace CivilEmpire.Phase1
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.matchWidthOrHeight = 0.5f;
 
-            // Safe area container
             var safeGo = new GameObject("SafeAreaRoot", typeof(RectTransform), typeof(SafeAreaFitter));
             var safeRt = safeGo.GetComponent<RectTransform>();
             safeRt.SetParent(canvas.transform, false);
@@ -96,41 +116,81 @@ namespace CivilEmpire.Phase1
             safeRt.offsetMin = Vector2.zero;
             safeRt.offsetMax = Vector2.zero;
 
-            // 1. Full-screen right/center touch look pad (underneath interactive buttons)
+            // 1. Right-side touch camera look pad (behind action buttons so buttons take priority)
             var lookPadRt = CreatePanel("CameraLookPad", safeRt, new Color(0, 0, 0, 0),
                 new Vector2(0.28f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
             lookPadRt.gameObject.AddComponent<Phase1LookPad>().Bind(_cameraRig);
 
-            // 2. Basic Player Information Panel (Top-Left)
-            var infoCard = CreatePanel("PlayerInfoPanel", safeRt, new Color(0.06f, 0.09f, 0.14f, 0.86f),
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20, -132), new Vector2(540, -18));
-            _playerInfoText = CreateText("PlayerInfoText", infoCard, "Player Info", 19, Color.white, TextAnchor.UpperLeft);
+            // 2. AAA Player Info HUD Card (Top-Left)
+            var infoCard = CreatePanel("PlayerInfoPanel", safeRt, new Color(0.06f, 0.09f, 0.14f, 0.90f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20, -162), new Vector2(590, -16));
+            var accentStrip = CreatePanel("AccentStrip", infoCard, new Color(0.96f, 0.64f, 0.10f, 1f),
+                new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(6, 0));
+            accentStrip.GetComponent<Image>().raycastTarget = false;
 
-            // 3. Top-Right Camera Switch, Graphics Quality & CivilCity Travel Controls
-            var camBtn = CreateButton("CameraSwitchBtn", safeRt, "CAM: 3RD PERSON", new Color(0.16f, 0.42f, 0.66f),
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-285, -88), new Vector2(-20, -18),
-                () => _cameraRig?.ToggleFirstThirdPerson(), 19);
+            var nameRow = CreatePanel("NameRow", infoCard, new Color(0, 0, 0, 0),
+                new Vector2(0f, 0.62f), new Vector2(0.76f, 0.98f), new Vector2(12, 0), Vector2.zero);
+            _playerNameRoleText = CreateText("PlayerNameRole", nameRow, "Alex Mercer — Site Owner", 20, Color.white, TextAnchor.MiddleLeft);
+
+            var lvlBadge = CreatePanel("LevelBadge", infoCard, new Color(0.92f, 0.56f, 0.08f, 1f),
+                new Vector2(0.78f, 0.64f), new Vector2(0.98f, 0.94f), Vector2.zero, Vector2.zero);
+            _playerLevelText = CreateText("LevelText", lvlBadge, "LVL 1", 18, new Color(0.08f, 0.09f, 0.12f), TextAnchor.MiddleCenter);
+
+            // XP Progress Bar
+            var xpBg = CreatePanel("XpBarBg", infoCard, new Color(0.14f, 0.18f, 0.26f, 1f),
+                new Vector2(0.03f, 0.42f), new Vector2(0.97f, 0.59f), Vector2.zero, Vector2.zero);
+            var xpFill = CreatePanel("XpBarFill", xpBg, new Color(0.20f, 0.74f, 0.44f, 1f),
+                new Vector2(0f, 0f), new Vector2(0.01f, 1f), Vector2.zero, Vector2.zero);
+            _xpFillRt = xpFill;
+            _xpDetailText = CreateText("XpDetailText", xpBg, "XP: 0 / 100", 14, Color.white, TextAnchor.MiddleCenter);
+
+            // Money & Location Row
+            var locRow = CreatePanel("MoneyLocRow", infoCard, new Color(0, 0, 0, 0),
+                new Vector2(0.02f, 0.02f), new Vector2(0.98f, 0.40f), new Vector2(8, 0), Vector2.zero);
+            _moneyLocationText = CreateText("MoneyLocText", locRow, "$150,000 | Oakwood Construction Site", 17, new Color(0.84f, 0.94f, 0.99f), TextAnchor.MiddleLeft);
+
+            // 3. Top-Right Utility & Mode Buttons
+            var camBtn = CreateButton("CameraSwitchBtn", safeRt, "CAM: 3RD", new Color(0.16f, 0.42f, 0.66f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-215, -86), new Vector2(-18, -16),
+                () => _cameraRig?.ToggleFirstThirdPerson(), 18);
             _cameraBtnText = camBtn.GetComponentInChildren<Text>();
 
+            var roleBtn = CreateButton("RoleCharBtn", safeRt, "ROLE: ENG", new Color(0.56f, 0.36f, 0.14f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-395, -86), new Vector2(-225, -16),
+                () => { _player?.ToggleCharacterRole(); RefreshRoleLabel(); }, 17);
+            _roleBtnText = roleBtn.GetComponentInChildren<Text>();
+
             var gfxBtn = CreateButton("QualityBtn", safeRt, "GFX: High", new Color(0.22f, 0.28f, 0.36f),
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470, -88), new Vector2(-298, -18),
-                CycleGraphicsTier, 18);
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-565, -86), new Vector2(-405, -16),
+                CycleGraphicsTier, 17);
             _qualityLabel = gfxBtn.GetComponentInChildren<Text>();
 
-            CreateButton("CityWorldBtn", safeRt, "CIVIL CITY", new Color(0.15f, 0.54f, 0.34f),
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-650, -88), new Vector2(-482, -18),
-                () => CitySceneLoader.LoadCivilCity(), 18);
+            CreateButton("SaveBtn", safeRt, "SAVE", new Color(0.20f, 0.44f, 0.52f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-695, -86), new Vector2(-575, -16),
+                OnQuickSaveClicked, 17);
 
-            // 4. Proximity Object Prompt Banner (Top-Center)
-            var promptPanel = CreatePanel("ProximityBanner", safeRt, new Color(0.07f, 0.10f, 0.16f, 0.82f),
-                new Vector2(0.32f, 1f), new Vector2(0.68f, 1f), new Vector2(0, -145), new Vector2(0, -96));
-            _proximityBannerText = CreateText("PromptText", promptPanel, "", 19, new Color(0.95f, 0.86f, 0.35f), TextAnchor.MiddleCenter);
+            CreateButton("CityWorldBtn", safeRt, "CIVIL CITY", new Color(0.15f, 0.54f, 0.34f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-875, -86), new Vector2(-705, -16),
+                () =>
+                {
+                    _player?.SavePlayerProfile();
+                    CitySceneLoader.LoadCivilCity();
+                }, 17);
+
+            // 4. Proximity Interaction Prompt Banner (Top-Center)
+            var promptPanel = CreatePanel("ProximityBanner", safeRt, new Color(0.06f, 0.10f, 0.16f, 0.86f),
+                new Vector2(0.32f, 1f), new Vector2(0.68f, 1f), new Vector2(0, -158), new Vector2(0, -104));
+            _proximityBannerText = CreateText("PromptText", promptPanel, "", 18, new Color(0.98f, 0.86f, 0.36f), TextAnchor.MiddleCenter);
 
             // 5. On-Screen Virtual Joystick (Bottom-Left)
             var joyBg = CreatePanel("JoystickBg", safeRt, new Color(1f, 1f, 1f, 0.18f),
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(44, 44), new Vector2(264, 264));
-            var joyKnob = CreatePanel("JoystickKnob", joyBg, new Color(0.96f, 0.68f, 0.12f, 0.90f),
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-46, -46), new Vector2(46, 46));
+            var joyInner = CreatePanel("JoystickRing", joyBg, new Color(0.08f, 0.11f, 0.16f, 0.35f),
+                new Vector2(0.14f, 0.14f), new Vector2(0.86f, 0.86f), Vector2.zero, Vector2.zero);
+            joyInner.GetComponent<Image>().raycastTarget = false;
+            var joyKnob = CreatePanel("JoystickKnob", joyBg, new Color(0.96f, 0.68f, 0.12f, 0.92f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-44, -44), new Vector2(44, 44));
+            joyKnob.GetComponent<Image>().raycastTarget = false;
             joyBg.gameObject.AddComponent<Phase1Joystick>().Bind(joyBg, joyKnob, _player);
 
             // 6. Action Buttons (Bottom-Right): Jump, Run, Interact
@@ -146,7 +206,7 @@ namespace CivilEmpire.Phase1
 
             _interactButton = CreateButton("InteractBtn", safeRt, "INTERACT", new Color(0.22f, 0.36f, 0.48f),
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-370, 162), new Vector2(-34, 250),
-                () => _player?.TriggerInteract(), 21);
+                () => _player?.TriggerInteract(), 20);
             _interactBtnImage = _interactButton.GetComponent<Image>();
             _interactBtnText = _interactButton.GetComponentInChildren<Text>();
             _interactButton.interactable = false;
@@ -178,6 +238,7 @@ namespace CivilEmpire.Phase1
                 {
                     if (!string.IsNullOrEmpty(_pendingTargetScene))
                     {
+                        _player?.SavePlayerProfile();
                         CitySceneLoader.LoadScene(_pendingTargetScene);
                     }
                 }, 20);
@@ -189,6 +250,15 @@ namespace CivilEmpire.Phase1
                 () => _inspectModal.SetActive(false), 22);
 
             _inspectModal.SetActive(false);
+        }
+
+        private void OnQuickSaveClicked()
+        {
+            if (_player == null) return;
+            bool ok = _player.SavePlayerProfile();
+            _customToast = ok ? "Player profile & position saved." : "Save failed.";
+            _toastTimer = 2.5f;
+            if (_proximityBannerText != null) _proximityBannerText.text = _customToast;
         }
 
         private void CycleGraphicsTier()
@@ -209,7 +279,13 @@ namespace CivilEmpire.Phase1
         private void RefreshCameraLabel()
         {
             if (_cameraBtnText == null || _cameraRig == null) return;
-            _cameraBtnText.text = _cameraRig.Mode == CameraViewMode.FirstPerson ? "CAM: 1ST PERSON" : "CAM: 3RD PERSON";
+            _cameraBtnText.text = _cameraRig.Mode == CameraViewMode.FirstPerson ? "CAM: 1ST" : "CAM: 3RD";
+        }
+
+        private void RefreshRoleLabel()
+        {
+            if (_roleBtnText == null || _player == null) return;
+            _roleBtnText.text = _player.CurrentRole == PlayerRole.OwnerEngineer ? "CHAR: ENG" : "CHAR: WRK";
         }
 
         private void RefreshRunButton()
@@ -221,15 +297,31 @@ namespace CivilEmpire.Phase1
 
         private void RefreshPlayerInfo()
         {
-            if (_playerInfoText == null || _player == null) return;
-            Vector3 p = _player.transform.position;
-            string cam = _cameraRig != null ? _cameraRig.Mode.ToString() : "ThirdPerson";
-            string plotNav = _player.GetNearestPlotNavigationSummary();
-            _playerInfoText.text =
-                $"<b>{_player.PlayerName}</b> — {_player.PlayerTitle}\n" +
-                $"State: {_player.MotionState} ({_player.CurrentHorizontalSpeed:F1} m/s) | Cam: {cam}\n" +
-                $"Plot Nav: {plotNav} | Inspected: {_player.InspectedObjectsCount}\n" +
-                $"Drag right screen to look | Approach objects to Interact";
+            if (_player == null) return;
+
+            PlayerProfileSaveService.GetLevelProgress(_player.PlayerXp, out int lvl, out int xpCur, out int xpNext, out float prog01);
+
+            if (_playerNameRoleText != null)
+            {
+                _playerNameRoleText.text = $"<b>{_player.PlayerName}</b>  •  {_player.PlayerTitle}";
+            }
+            if (_playerLevelText != null)
+            {
+                _playerLevelText.text = $"LVL {lvl}";
+            }
+            if (_xpFillRt != null)
+            {
+                _xpFillRt.anchorMax = new Vector2(Mathf.Max(0.02f, prog01), 1f);
+            }
+            if (_xpDetailText != null)
+            {
+                _xpDetailText.text = $"XP {xpCur} / {xpNext}  ({ _player.MotionState } {_player.CurrentHorizontalSpeed:F1} m/s)";
+            }
+            if (_moneyLocationText != null)
+            {
+                string plotNav = _player.GetNearestPlotNavigationSummary();
+                _moneyLocationText.text = $"<color=#6CE59A>$150,000</color>  |  {_player.CurrentLocationName}  •  {plotNav}";
+            }
         }
 
         private void OnFocusChanged(Phase1FocusChangedEvent evt)
@@ -245,8 +337,8 @@ namespace CivilEmpire.Phase1
                 _interactBtnImage.color = hasTarget ? new Color(0.14f, 0.58f, 0.84f) : new Color(0.20f, 0.25f, 0.32f);
             if (_interactBtnText != null)
                 _interactBtnText.text = hasTarget ? $"INTERACT: {target.ObjectName}" : "APPROACH OBJECT TO INTERACT";
-            if (_proximityBannerText != null)
-                _proximityBannerText.text = hasTarget ? $"Nearby: {target.ObjectName} ({target.Category})" : "Explore the construction site & your empty land plot";
+            if (_proximityBannerText != null && string.IsNullOrEmpty(_customToast))
+                _proximityBannerText.text = hasTarget ? $"[{target.Category}] {target.ObjectName} — Tap INTERACT (F)" : "Explore the construction site & your surveyed land plot";
         }
 
         private void OnObjectInteracted(Phase1ObjectInteractedEvent evt)
@@ -295,8 +387,8 @@ namespace CivilEmpire.Phase1
             rt.SetParent(parent, false);
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(14, 8);
-            rt.offsetMax = new Vector2(-14, -8);
+            rt.offsetMin = new Vector2(12, 4);
+            rt.offsetMax = new Vector2(-12, -4);
 
             var t = go.GetComponent<Text>();
             t.font = UiFont;

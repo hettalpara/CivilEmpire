@@ -199,6 +199,7 @@ namespace CivilEmpire.Editor
         [MenuItem("CivilEmpire/City Pipeline/2. Build Both Playable City Scenes")]
         public static void BuildBothScenes()
         {
+            CharacterPipelineBuilder.BuildAllCharacterAssets();
             BuildMaterialsAndPrefabs();
             BuildPhase1ConstructionSiteScene();
             BuildCivilCityScene();
@@ -332,6 +333,25 @@ namespace CivilEmpire.Editor
             PlacePrefab("PFB_MaterialPallet", siteRoot.transform, new Vector3(14f, 0f, 15.5f), 15f, false);
             PlacePrefab("PFB_MaterialPallet", siteRoot.transform, new Vector3(16.2f, 0f, 16.0f), -12f, false);
 
+            // Second rigged character (Construction Worker) on site near cabin
+            var siteWorker = AssetDatabase.LoadAssetAtPath<GameObject>($"{CharacterPipelineBuilder.CharPrefabDir}/PFB_ConstructionWorker.prefab");
+            if (siteWorker != null)
+            {
+                var swGo = (GameObject)PrefabUtility.InstantiatePrefab(siteWorker, siteRoot.transform);
+                swGo.name = "SiteWorker_Marcus";
+                swGo.transform.SetPositionAndRotation(new Vector3(-14.5f, 0f, 12.2f), Quaternion.Euler(0f, 155f, 0f));
+                var swCol = swGo.AddComponent<CapsuleCollider>();
+                swCol.center = new Vector3(0f, 0.92f, 0f);
+                swCol.radius = 0.36f;
+                swCol.height = 1.84f;
+                swGo.AddComponent<InteractableObject>().Configure(
+                    "Marcus Vance — Lead Foreman",
+                    "Site Crew",
+                    "Experienced site supervisor overseeing foundation excavation, rebar staging, and concrete pours.",
+                    "Role: Worker / Foreman | Crew Slot #1",
+                    4.0f);
+            }
+
             // Site Entrance Notice & CivilCity Travel Gate Signboard
             var gateSign = PlacePrefab("PFB_InfoSignboard", siteRoot.transform, new Vector3(-6.8f, 0.14f, -1.6f), 180f, false);
             gateSign.name = "SiteEntranceSignboard";
@@ -397,7 +417,7 @@ namespace CivilEmpire.Editor
                 ? (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab)
                 : new GameObject("PlayerCharacter");
             playerGo.name = "PlayerCharacter";
-            playerGo.transform.SetPositionAndRotation(new Vector3(0f, 0.12f, -1.8f), Quaternion.identity);
+            playerGo.transform.SetPositionAndRotation(new Vector3(0f, 0.18f, -1.8f), Quaternion.identity);
 
             var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
             camGo.tag = "MainCamera";
@@ -565,18 +585,43 @@ namespace CivilEmpire.Editor
             var playerGo = new GameObject("PlayerAvatar");
             playerGo.transform.position = new Vector3(0f, 0.12f, 6f);
             var cc = playerGo.AddComponent<CharacterController>();
-            cc.center = new Vector3(0f, 0.95f, 0f);
-            cc.height = 1.85f;
+            cc.center = new Vector3(0f, 0.94f, 0f);
+            cc.height = 1.88f;
             cc.radius = 0.36f;
+            cc.stepOffset = 0.35f;
 
-            var workerFbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/CivilEmpire/Models/Phase1/ArticulatedEngineer.fbx")
-                            ?? AssetDatabase.LoadAssetAtPath<GameObject>("Assets/CivilEmpire/Models/Characters/WorkerAvatar.fbx");
-            if (workerFbx != null)
+            var engVisual = AssetDatabase.LoadAssetAtPath<GameObject>($"{CharacterPipelineBuilder.CharPrefabDir}/PFB_EngineerVisual.prefab");
+            var wrkVisual = AssetDatabase.LoadAssetAtPath<GameObject>($"{CharacterPipelineBuilder.CharPrefabDir}/PFB_WorkerVisual.prefab");
+            var charCtrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(CharacterPipelineBuilder.ControllerPath);
+            var engFbx = AssetDatabase.LoadAssetAtPath<GameObject>(CharacterPipelineBuilder.EngineerFbxPath);
+
+            GameObject visual = null;
+            if (engVisual != null)
             {
-                var visual = (GameObject)PrefabUtility.InstantiatePrefab(workerFbx, playerGo.transform);
+                visual = (GameObject)PrefabUtility.InstantiatePrefab(engVisual, playerGo.transform);
                 visual.name = "Visual";
             }
+            else if (engFbx != null)
+            {
+                visual = (GameObject)PrefabUtility.InstantiatePrefab(engFbx, playerGo.transform);
+                visual.name = "Visual";
+            }
+
+            var bridge = playerGo.AddComponent<PlayerAnimatorBridge>();
+            var soBridge = new SerializedObject(bridge);
+            if (visual != null) soBridge.FindProperty("targetAnimator").objectReferenceValue = visual.GetComponentInChildren<Animator>();
+            soBridge.FindProperty("defaultController").objectReferenceValue = charCtrl;
+            soBridge.ApplyModifiedPropertiesWithoutUndo();
+            bridge.RefreshHeadRenderers();
+
             var pc = playerGo.AddComponent<PlayerController>();
+            var soPc = new SerializedObject(pc);
+            soPc.FindProperty("visualRoot").objectReferenceValue = visual;
+            soPc.FindProperty("animatorBridge").objectReferenceValue = bridge;
+            soPc.FindProperty("engineerRigPrefab").objectReferenceValue = engVisual;
+            soPc.FindProperty("workerRigPrefab").objectReferenceValue = wrkVisual;
+            soPc.FindProperty("characterAnimatorController").objectReferenceValue = charCtrl;
+            soPc.ApplyModifiedPropertiesWithoutUndo();
 
             var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
             camGo.tag = "MainCamera";
@@ -590,7 +635,7 @@ namespace CivilEmpire.Editor
             var bootGo = new GameObject("CityWorldBootstrap");
             var bootstrap = bootGo.AddComponent<CityWorldBootstrap>();
             var so = new SerializedObject(bootstrap);
-            AssignAsset(so, "workerAvatarPrefab", "Assets/CivilEmpire/Models/Phase1/ArticulatedEngineer.fbx");
+            AssignAsset(so, "workerAvatarPrefab", CharacterPipelineBuilder.EngineerFbxPath);
             AssignAsset(so, "excavatorPrefab", "Assets/CivilEmpire/Models/Vehicles/Excavator.fbx");
             AssignAsset(so, "concreteMixerPrefab", "Assets/CivilEmpire/Models/Vehicles/ConcreteMixer.fbx");
             AssignAsset(so, "dumpTruckPrefab", "Assets/CivilEmpire/Models/Vehicles/DumpTruck.fbx");

@@ -232,6 +232,7 @@ namespace CivilEmpire.World
                 cap.transform.localPosition = new Vector3(0, 0.95f, 0);
             }
 
+            go.AddComponent<PlayerAnimatorBridge>();
             return go.AddComponent<PlayerController>();
         }
 
