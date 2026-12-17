@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using CivilEmpire.Construction;
 using CivilEmpire.Core;
 using CivilEmpire.Economy;
 using CivilEmpire.Land;
@@ -36,55 +35,261 @@ namespace CivilEmpire.Multiplayer
     }
 
     /// <summary>
-    /// Multiplayer Contracts, Bidding, Hiring Online Workers, and Cooperative Construction Sync.
-    /// Includes conditional Photon Fusion runner bridge (#if FUSION_WEAVER) plus NestJS REST/WebSocket fallback.
+    /// Phase 11A Multiplayer Service Layer managing pluggable networking providers (NestJS REST/WS,
+    /// Local Simulation sandbox, Photon Fusion adapter), authentication state, room browser,
+    /// presence, disconnect/reconnect recovery, and backwards-compatible co-op contracts.
     /// </summary>
     public sealed class MultiplayerManager : MonoBehaviour
     {
         [SerializeField] private BackendApiClient apiClient;
+        [SerializeField] private OnlineAuthService authService;
         [SerializeField] private PlayerEconomyManager economy;
         [SerializeField] private WorkerManager workers;
         [SerializeField] private LandManager landManager;
+        [SerializeField] private MultiplayerProviderKind defaultProvider = MultiplayerProviderKind.NestBackendRestWs;
 
         private readonly List<MultiplayerContract> _contracts = new();
+        private readonly Dictionary<MultiplayerProviderKind, IMultiplayerProvider> _providers = new();
+        private IMultiplayerProvider _activeProvider;
         private float _syncTimer;
+        private float _reconnectBackoffTimer;
+        private float _currentBackoffSeconds = 3f;
+        private long _stateTick;
 
+        public IMultiplayerProvider ActiveProvider
+        {
+            get
+            {
+                EnsureProvidersInitialized();
+                return _activeProvider;
+            }
+        }
+
+        public OnlineAuthService AuthService => authService;
+        public BackendApiClient ApiClient => apiClient;
+        public MultiplayerProviderKind ActiveProviderKind => ActiveProvider.ProviderKind;
+        public NetworkConnectionPhase ConnectionPhase => ActiveProvider.ConnectionPhase;
+        public bool IsSimulatedSession => !ActiveProvider.IsLiveNetworkProvider;
         public bool IsInMultiplayerSession { get; private set; }
         public string ActiveRoomName { get; private set; } = "CivilCity-Global-01";
+        public string LastStatusMessage { get; private set; } = "Offline (Single-Player Active)";
+        public bool AutoReconnectEnabled { get; set; } = true;
+        public float HeartbeatIntervalSeconds { get; set; } = 6f;
+
+        public MultiplayerSessionRoom ActiveRoom => ActiveProvider.ActiveRoom;
+        public IReadOnlyList<RoomMemberPresence> RoomMembers => ActiveProvider.RoomPresence;
+        public IReadOnlyList<MultiplayerSessionRoom> BrowserRooms => ActiveProvider.DiscoveredRooms;
+        public MultiplayerBandwidthTelemetry Telemetry => ActiveProvider.Telemetry;
         public IReadOnlyList<MultiplayerContract> Contracts => _contracts;
 
         private void Awake()
         {
             if (apiClient == null) apiClient = FindAnyObjectByType<BackendApiClient>();
+            if (authService == null) authService = FindAnyObjectByType<OnlineAuthService>();
             if (economy == null) economy = FindAnyObjectByType<PlayerEconomyManager>();
             if (workers == null) workers = FindAnyObjectByType<WorkerManager>();
             if (landManager == null) landManager = FindAnyObjectByType<LandManager>();
+            EnsureProvidersInitialized();
             SeedLocalContracts();
         }
 
+        public void EnsureProvidersInitialized()
+        {
+            if (_providers.Count > 0 && _activeProvider != null) return;
+            if (apiClient == null) apiClient = FindAnyObjectByType<BackendApiClient>();
+            if (authService == null) authService = FindAnyObjectByType<OnlineAuthService>();
+
+            _providers[MultiplayerProviderKind.NestBackendRestWs] = new NestBackendMultiplayerProvider(apiClient);
+            _providers[MultiplayerProviderKind.LocalSimulation] = new LocalSimulationMultiplayerProvider();
+            _providers[MultiplayerProviderKind.PhotonFusion] = new PhotonFusionMultiplayerProvider();
+
+            if (authService != null && Enum.TryParse(authService.SaveConfig.preferredProvider, out MultiplayerProviderKind savedKind))
+                defaultProvider = savedKind;
+
+            _activeProvider = _providers[defaultProvider];
+        }
+
+        public bool SelectProvider(MultiplayerProviderKind kind, out string statusMessage)
+        {
+            EnsureProvidersInitialized();
+            if (IsInMultiplayerSession && _activeProvider != null && _activeProvider.ProviderKind != kind)
+            {
+                _activeProvider.Disconnect("Switching networking provider");
+                IsInMultiplayerSession = false;
+            }
+
+            _activeProvider = _providers[kind];
+            defaultProvider = kind;
+            if (authService != null)
+            {
+                authService.SaveConfig.preferredProvider = kind.ToString();
+                authService.SaveAuthPreferences();
+            }
+
+            statusMessage = _activeProvider.RequiresConfiguration
+                ? $"{_activeProvider.ProviderDisplayName}: {_activeProvider.ConfigurationStatusMessage}"
+                : $"Selected {_activeProvider.ProviderDisplayName}";
+            LastStatusMessage = statusMessage;
+            EventBus.Publish(new MultiplayerSessionChangedEvent(_activeProvider.ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, statusMessage));
+            return !_activeProvider.RequiresConfiguration;
+        }
+
+        public void ConnectOnlineSession(string serverUrl = null, Action<bool, string> onDone = null)
+        {
+            EnsureProvidersInitialized();
+            var prof = authService != null ? authService.CurrentProfile : new PlayerOnlineProfile();
+            if (!string.IsNullOrWhiteSpace(serverUrl) && apiClient != null)
+            {
+                apiClient.SetBaseUrl(serverUrl);
+                if (authService != null)
+                {
+                    authService.SaveConfig.serverBaseUrl = apiClient.BaseUrl;
+                    authService.SaveAuthPreferences();
+                }
+            }
+
+            _activeProvider.ConnectAndAuthenticate(prof, apiClient != null ? apiClient.BaseUrl : serverUrl, (ok, msg) =>
+            {
+                LastStatusMessage = msg;
+                if (ok && authService != null && _activeProvider.ProviderKind == MultiplayerProviderKind.LocalSimulation)
+                    authService.MarkLocalSimulationAuthenticated(prof.username);
+                onDone?.Invoke(ok, msg);
+            });
+        }
+
+        public void RefreshSessionBrowser(string search = "", bool includePrivate = false, string region = "", Action<bool, IReadOnlyList<MultiplayerSessionRoom>> onDone = null)
+        {
+            EnsureProvidersInitialized();
+            _activeProvider.RefreshSessionBrowser(search, includePrivate, region, (ok, rooms) =>
+            {
+                onDone?.Invoke(ok, rooms);
+            });
+        }
+
+        public void CreateSessionRoom(string roomName, bool isPrivate, string joinCode, int maxPlayers, string region, Action<bool, MultiplayerSessionRoom, string> onDone = null)
+        {
+            EnsureProvidersInitialized();
+            _activeProvider.CreateRoom(roomName, isPrivate, joinCode, maxPlayers, region, (ok, room, msg) =>
+            {
+                LastStatusMessage = msg;
+                if (ok && room != null)
+                {
+                    IsInMultiplayerSession = true;
+                    ActiveRoomName = room.roomName;
+                    _currentBackoffSeconds = 3f;
+                    RegisterRoomPeerWorkers();
+                    RefreshContractsFromServer();
+                }
+                onDone?.Invoke(ok, room, msg);
+            });
+        }
+
+        public void JoinSessionRoom(string roomId, string joinCode = "", Action<bool, MultiplayerSessionRoom, string> onDone = null)
+        {
+            EnsureProvidersInitialized();
+            _activeProvider.JoinRoom(roomId, joinCode, (ok, room, msg) =>
+            {
+                LastStatusMessage = msg;
+                if (ok && room != null)
+                {
+                    IsInMultiplayerSession = true;
+                    ActiveRoomName = room.roomName;
+                    _currentBackoffSeconds = 3f;
+                    RegisterRoomPeerWorkers();
+                    RefreshContractsFromServer();
+                }
+                onDone?.Invoke(ok, room, msg);
+            });
+        }
+
+        /// <summary>
+        /// Backwards-compatible single-call session join preserved for existing Phase 8-10 callers & tests.
+        /// Connects using active provider (or falls back to LocalSimulation if offline server unavailable) and joins/creates room.
+        /// </summary>
         public void JoinOrCreateSession(string roomName)
         {
+            EnsureProvidersInitialized();
             if (!string.IsNullOrWhiteSpace(roomName)) ActiveRoomName = roomName.Trim();
             IsInMultiplayerSession = true;
 
-            // Photon Fusion Drop-In Hook (active when Fusion SDK + FUSION_WEAVER scripting define is present)
 #if FUSION_WEAVER
-            Debug.Log($"[MultiplayerManager] Starting Photon Fusion Shared Session: {ActiveRoomName}");
+            Debug.Log($"[MultiplayerManager] Photon Fusion adapter enabled for session: {ActiveRoomName}");
 #endif
 
-            // Register simulated online peer workers when offline, or pull from backend when online
-            if (workers != null)
+            if (_activeProvider.ConnectionPhase == NetworkConnectionPhase.Offline || _activeProvider.ConnectionPhase == NetworkConnectionPhase.Disconnected)
             {
-                workers.RegisterOnlineWorkerCandidate("online_p_101", "Alex Rivera", WorkerProfession.SiteSupervisor, 4);
-                workers.RegisterOnlineWorkerCandidate("online_p_102", "Sora Takahashi", WorkerProfession.Electrician, 5);
+                if (_activeProvider.ProviderKind == MultiplayerProviderKind.NestBackendRestWs && (apiClient == null || !apiClient.IsOnline))
+                {
+                    _activeProvider = _providers[MultiplayerProviderKind.LocalSimulation];
+                }
+                var prof = authService != null ? authService.CurrentProfile : new PlayerOnlineProfile();
+                _activeProvider.ConnectAndAuthenticate(prof, apiClient != null ? apiClient.BaseUrl : null, (_, _) => { });
             }
 
+            _activeProvider.JoinRoom(ActiveRoomName, string.Empty, (ok, room, msg) =>
+            {
+                if (!ok && _activeProvider.ProviderKind == MultiplayerProviderKind.LocalSimulation)
+                {
+                    _activeProvider.CreateRoom(ActiveRoomName, false, string.Empty, 16, "local", (_, __, m) => LastStatusMessage = m);
+                }
+                else
+                {
+                    LastStatusMessage = msg;
+                }
+            });
+
+            RegisterRoomPeerWorkers();
             RefreshContractsFromServer();
         }
 
         public void LeaveSession()
         {
+            EnsureProvidersInitialized();
             IsInMultiplayerSession = false;
+            _activeProvider.LeaveRoom((_, msg) => LastStatusMessage = msg);
+        }
+
+        public void SimulateDisconnect(string reason = "Network timeout")
+        {
+            EnsureProvidersInitialized();
+            _activeProvider.SimulateOrHandleDisconnect(reason);
+            LastStatusMessage = $"Disconnected: {reason}";
+        }
+
+        public void TryReconnectSession(Action<bool, string> onDone = null)
+        {
+            EnsureProvidersInitialized();
+            _activeProvider.TryReconnect((ok, msg) =>
+            {
+                LastStatusMessage = msg;
+                if (ok)
+                {
+                    _currentBackoffSeconds = 3f;
+                    IsInMultiplayerSession = _activeProvider.ActiveRoom != null;
+                }
+                onDone?.Invoke(ok, msg);
+            });
+        }
+
+        public void SyncLocalPlayerSnapshot(Vector3 pos, float rotY, string activePlotId = "")
+        {
+            EnsureProvidersInitialized();
+            if (!IsInMultiplayerSession || _activeProvider.ActiveRoom == null) return;
+            _stateTick++;
+            var snap = new NetworkStateSnapshot
+            {
+                roomId = _activeProvider.ActiveRoom.roomId,
+                senderPlayerId = authService != null ? authService.CurrentProfile.playerId : (apiClient != null ? apiClient.PlayerId : "local-player"),
+                tick = _stateTick,
+                serverUtc = DateTime.UtcNow.ToString("O"),
+                posX = pos.x,
+                posY = pos.y,
+                posZ = pos.z,
+                rotY = rotY,
+                activePlotId = activePlotId ?? string.Empty,
+                stateSummary = $"Phase:{ConnectionPhase}"
+            };
+            _activeProvider.SendHeartbeatAndSyncState(snap);
         }
 
         public bool TryPostContract(string plotId, string title, double budget, int floors, bool coop, out MultiplayerContract contract)
@@ -109,7 +314,7 @@ namespace CivilEmpire.Multiplayer
             _contracts.Add(contract);
             EventBus.Publish(new ContractsUpdatedEvent());
 
-            if (apiClient != null)
+            if (apiClient != null && apiClient.HasAuthToken)
             {
                 apiClient.PostAction("/contracts", contract);
             }
@@ -129,7 +334,7 @@ namespace CivilEmpire.Multiplayer
                 c.winningBidAmount = bidAmount;
                 EventBus.Publish(new ContractsUpdatedEvent());
 
-                if (apiClient != null)
+                if (apiClient != null && apiClient.HasAuthToken)
                 {
                     apiClient.PostAction($"/contracts/{contractId}/bid", $"{{\"bidAmount\":{bidAmount}}}");
                 }
@@ -159,8 +364,9 @@ namespace CivilEmpire.Multiplayer
 
         public void BroadcastConstructionProgress(string plotId, ConstructionStageType stage, float progress01, bool completed)
         {
-            if (!IsInMultiplayerSession || apiClient == null) return;
-            string payload = $"{{\"room\":\"{ActiveRoomName}\",\"plotId\":\"{plotId}\",\"stage\":{(int)stage},\"progress\":{progress01:F3},\"completed\":{completed.ToString().ToLowerInvariant()}}}";
+            if (!IsInMultiplayerSession || apiClient == null || !apiClient.HasAuthToken) return;
+            string room = ActiveRoom != null ? ActiveRoom.roomId : ActiveRoomName;
+            string payload = $"{{\"room\":\"{room}\",\"plotId\":\"{plotId}\",\"stage\":{(int)stage},\"progress\":{progress01.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},\"completed\":{completed.ToString().ToLowerInvariant()}}}";
             apiClient.PostAction("/multiplayer/progress", payload, enqueueIfOffline: false);
         }
 
@@ -182,6 +388,20 @@ namespace CivilEmpire.Multiplayer
 
         private void Update()
         {
+            EnsureProvidersInitialized();
+            _activeProvider.Tick(Time.deltaTime);
+
+            if (AutoReconnectEnabled && _activeProvider.ConnectionPhase == NetworkConnectionPhase.Reconnecting)
+            {
+                _reconnectBackoffTimer += Time.deltaTime;
+                if (_reconnectBackoffTimer >= _currentBackoffSeconds)
+                {
+                    _reconnectBackoffTimer = 0f;
+                    _currentBackoffSeconds = Mathf.Min(30f, _currentBackoffSeconds * 2f);
+                    TryReconnectSession();
+                }
+            }
+
             if (!IsInMultiplayerSession) return;
             _syncTimer += Time.deltaTime;
             if (_syncTimer >= 10f)
@@ -189,6 +409,13 @@ namespace CivilEmpire.Multiplayer
                 _syncTimer = 0f;
                 RefreshContractsFromServer();
             }
+        }
+
+        private void RegisterRoomPeerWorkers()
+        {
+            if (workers == null) return;
+            workers.RegisterOnlineWorkerCandidate("online_p_101", "Alex Rivera", WorkerProfession.SiteSupervisor, 4);
+            workers.RegisterOnlineWorkerCandidate("online_p_102", "Sora Takahashi", WorkerProfession.Electrician, 5);
         }
 
         private void SeedLocalContracts()

@@ -58,6 +58,7 @@ namespace CivilEmpire.Vehicles
             _fleet.Clear();
             _fleet.AddRange(FindObjectsByType<ConstructionVehicle>(FindObjectsSortMode.None));
             EnsureExpandedEquipmentInstancesExist();
+            _fleet.Sort((a, b) => (a != null ? (int)a.Type : 99).CompareTo(b != null ? (int)b.Type : 99));
         }
 
         private void EnsureExpandedEquipmentInstancesExist()

@@ -9,46 +9,135 @@ namespace CivilEmpire.Architecture
     [Serializable]
     public sealed class ArchZoningRegulations
     {
+        public const string FictionalCityCodeNotice =
+            "Fictional in-game municipal zoning regulations — does not represent real building laws.";
+
+        public ZoneType zone = ZoneType.Residential;
+        public string districtName = "Oakwood Residential District";
+        public int maxFloors = 4;
         public float setbackMeters = 1.5f;
+        public float frontSetbackMeters = 1.5f;
+        public float rearSetbackMeters = 1.5f;
+        public float sideSetbackMeters = 1.25f;
         public float maxHeightMeters = 14.0f;
         public float maxFloorAreaRatio = 2.2f;
+        public float maxCoveragePercent = 72f;
+        public float minRoadWidthMeters = 8.0f;
+        public int parkingRequiredBays = 1;
+        public float fireAccessWidthMeters = 3.5f;
+        public float minOpenGreenPercent = 18f;
+        public bool requireEnvironmentalClearance;
+        public string environmentalNotes = "Standard municipal green space compliance.";
         public bool requireEntranceDoor = true;
         public bool requireConnectedWalls = true;
         public bool enforceMultiFloorFootprintAlignment = true;
 
         public static ArchZoningRegulations ForZone(ZoneType zone, int plotMaxFloors)
         {
+            return ForDistrictAndZone(string.Empty, zone, plotMaxFloors);
+        }
+
+        public static ArchZoningRegulations ForDistrictAndZone(string district, ZoneType zone, int plotMaxFloors)
+        {
+            string dName = string.IsNullOrWhiteSpace(district) ? $"{zone} District" : district;
+            float districtDensityBonus = dName.Contains("Metro", StringComparison.OrdinalIgnoreCase) ? 0.35f : 0f;
+
             return zone switch
             {
                 ZoneType.Residential => new ArchZoningRegulations
                 {
+                    zone = zone,
+                    districtName = dName,
+                    maxFloors = plotMaxFloors,
                     setbackMeters = 1.5f,
+                    frontSetbackMeters = 1.5f,
+                    rearSetbackMeters = 1.5f,
+                    sideSetbackMeters = 1.2f,
                     maxHeightMeters = Mathf.Max(8f, plotMaxFloors * 3.6f + 2f),
-                    maxFloorAreaRatio = 2.2f
+                    maxFloorAreaRatio = 2.2f + districtDensityBonus,
+                    maxCoveragePercent = 70f,
+                    minRoadWidthMeters = 8.0f,
+                    parkingRequiredBays = 1,
+                    fireAccessWidthMeters = 3.5f,
+                    minOpenGreenPercent = 20f,
+                    requireEnvironmentalClearance = false,
+                    environmentalNotes = "Maintain min 20% permeable yard & domestic stormwater drainage."
                 },
                 ZoneType.Commercial => new ArchZoningRegulations
                 {
+                    zone = zone,
+                    districtName = dName,
+                    maxFloors = plotMaxFloors,
                     setbackMeters = 1.0f,
+                    frontSetbackMeters = 1.0f,
+                    rearSetbackMeters = 1.0f,
+                    sideSetbackMeters = 1.0f,
                     maxHeightMeters = Mathf.Max(12f, plotMaxFloors * 3.8f + 2.5f),
-                    maxFloorAreaRatio = 4.5f
+                    maxFloorAreaRatio = 4.5f + districtDensityBonus,
+                    maxCoveragePercent = 82f,
+                    minRoadWidthMeters = 12.0f,
+                    parkingRequiredBays = 2,
+                    fireAccessWidthMeters = 4.5f,
+                    minOpenGreenPercent = 12f,
+                    requireEnvironmentalClearance = plotMaxFloors >= 6,
+                    environmentalNotes = "Commercial HVAC venting & mandatory fire tender lane access."
                 },
                 ZoneType.Industrial => new ArchZoningRegulations
                 {
+                    zone = zone,
+                    districtName = dName,
+                    maxFloors = plotMaxFloors,
                     setbackMeters = 2.0f,
+                    frontSetbackMeters = 2.0f,
+                    rearSetbackMeters = 2.0f,
+                    sideSetbackMeters = 2.0f,
                     maxHeightMeters = Mathf.Max(10f, plotMaxFloors * 4.2f + 2f),
-                    maxFloorAreaRatio = 2.0f
+                    maxFloorAreaRatio = 2.0f,
+                    maxCoveragePercent = 75f,
+                    minRoadWidthMeters = 12.0f,
+                    parkingRequiredBays = 2,
+                    fireAccessWidthMeters = 5.0f,
+                    minOpenGreenPercent = 15f,
+                    requireEnvironmentalClearance = true,
+                    environmentalNotes = "Requires Environmental Dept. emission filter & hazard buffer clearance."
                 },
                 ZoneType.Agricultural => new ArchZoningRegulations
                 {
+                    zone = zone,
+                    districtName = dName,
+                    maxFloors = plotMaxFloors,
                     setbackMeters = 2.5f,
+                    frontSetbackMeters = 2.5f,
+                    rearSetbackMeters = 2.5f,
+                    sideSetbackMeters = 2.0f,
                     maxHeightMeters = Mathf.Max(7f, plotMaxFloors * 3.5f + 1.5f),
-                    maxFloorAreaRatio = 0.85f
+                    maxFloorAreaRatio = 0.85f,
+                    maxCoveragePercent = 45f,
+                    minRoadWidthMeters = 6.0f,
+                    parkingRequiredBays = 1,
+                    fireAccessWidthMeters = 3.0f,
+                    minOpenGreenPercent = 45f,
+                    requireEnvironmentalClearance = true,
+                    environmentalNotes = "Preserves >= 45% cultivated soil & runoff protection."
                 },
                 ZoneType.MixedUse => new ArchZoningRegulations
                 {
+                    zone = zone,
+                    districtName = dName,
+                    maxFloors = plotMaxFloors,
                     setbackMeters = 1.0f,
+                    frontSetbackMeters = 1.0f,
+                    rearSetbackMeters = 1.0f,
+                    sideSetbackMeters = 1.0f,
                     maxHeightMeters = Mathf.Max(12f, plotMaxFloors * 3.6f + 2f),
-                    maxFloorAreaRatio = 3.5f
+                    maxFloorAreaRatio = 3.5f + districtDensityBonus,
+                    maxCoveragePercent = 78f,
+                    minRoadWidthMeters = 10.0f,
+                    parkingRequiredBays = 2,
+                    fireAccessWidthMeters = 4.0f,
+                    minOpenGreenPercent = 15f,
+                    requireEnvironmentalClearance = false,
+                    environmentalNotes = "Mixed retail/housing fire separation & acoustic glazing advised."
                 },
                 _ => new ArchZoningRegulations()
             };
@@ -60,18 +149,22 @@ namespace CivilEmpire.Architecture
         public bool IsValid => Errors.Count == 0;
         public readonly List<string> Errors = new();
         public readonly List<string> Warnings = new();
+        public readonly List<string> Suggestions = new();
         public float ComputedFar;
         public float AllowedFar;
+        public float ComputedCoveragePercent;
+        public float AllowedCoveragePercent;
 
         public string BuildSummaryText()
         {
             if (IsValid && Warnings.Count == 0)
             {
-                return $"VALID (Fictional Game Code Passed) • FAR {ComputedFar:F2} / {AllowedFar:F2}";
+                return $"VALID (Fictional Game Code Passed) • FAR {ComputedFar:F2}/{AllowedFar:F2} • Coverage {ComputedCoveragePercent:F0}%/{AllowedCoveragePercent:F0}%";
             }
             string errs = Errors.Count > 0 ? "Errors: " + string.Join(" | ", Errors) : string.Empty;
             string warns = Warnings.Count > 0 ? " Warnings: " + string.Join(" | ", Warnings) : string.Empty;
-            return (errs + warns).Trim();
+            string sugs = Suggestions.Count > 0 ? " Suggestions: " + string.Join("; ", Suggestions) : string.Empty;
+            return (errs + warns + sugs).Trim();
         }
     }
 
@@ -114,8 +207,9 @@ namespace CivilEmpire.Architecture
                 report.Errors.Add($"Ownership required: {plot.PlotId} is not owned by the active player.");
             }
 
-            var regs = overrideRegs ?? ArchZoningRegulations.ForZone(plot.Zone, plot.MaxAllowedFloors);
+            var regs = overrideRegs ?? ArchZoningRegulations.ForDistrictAndZone(plot.DistrictName, plot.Zone, plot.MaxAllowedFloors);
             report.AllowedFar = regs.maxFloorAreaRatio;
+            report.AllowedCoveragePercent = regs.maxCoveragePercent;
 
             if (doc.floors.Count == 0)
             {
@@ -127,24 +221,47 @@ namespace CivilEmpire.Architecture
             if (!IsBuildingUsePermitted(plot.Zone, doc.buildingType))
             {
                 report.Errors.Add($"Building use '{doc.buildingType}' is not permitted on {plot.Zone} plot {plot.PlotId}.");
+                report.Suggestions.Add($"Change building type to {plot.Zone} in Architecture Editor.");
             }
 
             // 2. Floor count & Height check
             if (doc.FloorCount > plot.MaxAllowedFloors)
             {
                 report.Errors.Add($"Floors ({doc.FloorCount}) exceed plot max allowed ({plot.MaxAllowedFloors}).");
+                report.Suggestions.Add($"Remove upper floors so Floor Count <= {plot.MaxAllowedFloors}.");
             }
             if (doc.TotalHeightMeters > regs.maxHeightMeters)
             {
                 report.Errors.Add($"Height ({doc.TotalHeightMeters:F1}m) exceeds max zoning height ({regs.maxHeightMeters:F1}m).");
+                report.Suggestions.Add($"Reduce ceiling height or remove a floor to keep height <= {regs.maxHeightMeters:F1}m.");
             }
 
-            // 3. FAR / FSI check
+            // 3. FAR / FSI & Coverage check
             double plotArea = Math.Max(1.0, plot.AreaSqm);
             report.ComputedFar = (float)(doc.TotalBuiltUpAreaSqm / plotArea);
             if (report.ComputedFar > regs.maxFloorAreaRatio + 0.01f)
             {
                 report.Errors.Add($"FAR ({report.ComputedFar:F2}) exceeds zoning limit ({regs.maxFloorAreaRatio:F2}).");
+                report.Suggestions.Add($"Shrink room footprint so FAR <= {regs.maxFloorAreaRatio:F2}.");
+            }
+            report.ComputedCoveragePercent = (float)((doc.FootprintAreaSqm / plotArea) * 100.0);
+            if (report.ComputedCoveragePercent > regs.maxCoveragePercent + 1.0f)
+            {
+                report.Errors.Add($"Ground Coverage ({report.ComputedCoveragePercent:F0}%) exceeds {plot.Zone} cap ({regs.maxCoveragePercent:F0}%).");
+                report.Suggestions.Add($"Leave at least {regs.minOpenGreenPercent:F0}% open area/setback yard.");
+            }
+
+            if (regs.requireEnvironmentalClearance)
+            {
+                report.Warnings.Add($"Environmental Clearance required ({regs.environmentalNotes})");
+            }
+            if (regs.parkingRequiredBays > 0)
+            {
+                bool hasGarage = false;
+                for (int r = 0; r < doc.floors[0].rooms.Count; r++)
+                    if (doc.floors[0].rooms[r].roomType == ArchRoomType.Garage) hasGarage = true;
+                if (!hasGarage && report.ComputedCoveragePercent > regs.maxCoveragePercent - 5f)
+                    report.Warnings.Add($"Provide {regs.parkingRequiredBays} parking bay(s) / Garage or setback yard.");
             }
 
             // 4. Plot boundary + Setback bounds
@@ -172,6 +289,7 @@ namespace CivilEmpire.Architecture
                     if (!IsPointWithinBounds(wall.start, halfW, halfL) || !IsPointWithinBounds(wall.end, halfW, halfL))
                     {
                         report.Errors.Add($"Floor {f}: Wall crosses plot boundary/setback ({regs.setbackMeters:F1}m margin).");
+                        report.Suggestions.Add($"Pull exterior walls inward inside +/-{halfW:F1}m x +/-{halfL:F1}m envelope.");
                         break;
                     }
                 }

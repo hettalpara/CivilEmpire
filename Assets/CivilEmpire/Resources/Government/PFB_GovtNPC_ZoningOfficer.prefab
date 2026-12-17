@@ -1,0 +1,117 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &2235620705201719181
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_Name
+      value: PFB_GovtNPC_ZoningOfficer
+      objectReference: {fileID: 0}
+    - target: {fileID: 5866666021909216657, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 9100000, guid: 2c8a4686e40b61744ba58f29d5bcc7ff, type: 2}
+    - target: {fileID: 5866666021909216657, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      propertyPath: m_ApplyRootMotion
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 5516672278682595626}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4860647891470668364}
+  m_SourcePrefab: {fileID: 100100000, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+--- !u!1 &1425368383389678300 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: c8c0df25b4ad02e45bc70c9e6b30cbd5, type: 3}
+  m_PrefabInstance: {fileID: 2235620705201719181}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &5516672278682595626
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1425368383389678300}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.42
+  m_Height: 1.8
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.9, z: 0}
+--- !u!114 &4860647891470668364
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1425368383389678300}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b8161c16cd8ad894f9caa1314b5f2f4c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: CivilEmpire.Gameplay::CivilEmpire.Construction.GovernmentOfficerNpc
+  role: 2
+  officerName: Devon Brooks
+  departmentId: dept_land_zoning
+  greeting: 'Land & Zoning Desk: check FAR/FSI, road access, coverage & front/rear/side setbacks by district.'

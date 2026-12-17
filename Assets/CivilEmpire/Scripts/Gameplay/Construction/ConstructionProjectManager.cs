@@ -95,6 +95,9 @@ namespace CivilEmpire.Construction
             var banking = FindAnyObjectByType<BankingManager>();
             if (banking != null) banking.SaveFinanceState($"{target}_banking");
 
+            var permits = FindAnyObjectByType<PermitInspectionManager>();
+            if (permits != null) permits.SaveGovernmentState($"{target}_govt");
+
             return _saveService.Save(data, target);
         }
 
@@ -152,6 +155,9 @@ namespace CivilEmpire.Construction
 
             var banking = FindAnyObjectByType<BankingManager>();
             if (banking != null) banking.LoadFinanceState($"{target}_banking");
+
+            var permits = FindAnyObjectByType<PermitInspectionManager>();
+            if (permits != null) permits.LoadGovernmentState($"{target}_govt");
 
             var sites = FindObjectsByType<ConstructionSite>();
             for (int i = 0; i < data.projects.Count; i++)

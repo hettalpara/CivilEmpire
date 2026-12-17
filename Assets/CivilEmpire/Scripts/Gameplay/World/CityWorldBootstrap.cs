@@ -56,6 +56,7 @@ namespace CivilEmpire.World
             EnsureSingleton<PropertyPortfolioManager>("GameSystems");
             EnsureSingleton<VehicleFleetManager>("GameSystems");
             EnsureSingleton<BackendApiClient>("GameSystems");
+            EnsureSingleton<OnlineAuthService>("GameSystems");
             EnsureSingleton<MultiplayerManager>("GameSystems");
             EnsureSingleton<RewardedAdsService>("GameSystems");
             EnsureSingleton<GameSessionCoordinator>("GameSystems");
@@ -76,6 +77,11 @@ namespace CivilEmpire.World
             {
                 var lm = GameObject.Find("CityLandmarks") ?? new GameObject("CityLandmarks");
                 BuildBankBranchLobby(lm.transform);
+            }
+            if (GameObject.Find("MunicipalGovernmentOffice") == null)
+            {
+                var lm = GameObject.Find("CityLandmarks") ?? new GameObject("CityLandmarks");
+                BuildMunicipalGovernmentOffice(lm.transform);
             }
 
             PlayerController player = FindAnyObjectByType<PlayerController>();
@@ -191,6 +197,57 @@ namespace CivilEmpire.World
             SpawnVisualOrBox(bankBuildingPrefab, "ApexBank_HQ", root.transform, new Vector3(20, 0, -16), Vector3.zero, new Vector3(14, 12, 10), new Color(0.25f, 0.42f, 0.58f));
             SpawnVisualOrBox(supplyDepotPrefab, "MaterialsSupplyDepot", root.transform, new Vector3(-20, 0, -16), Vector3.zero, new Vector3(16, 6, 12), new Color(0.75f, 0.42f, 0.16f));
             BuildBankBranchLobby(root.transform);
+            BuildMunicipalGovernmentOffice(root.transform);
+        }
+
+        private static void BuildMunicipalGovernmentOffice(Transform landmarksRoot)
+        {
+            var office = new GameObject("MunicipalGovernmentOffice");
+            office.transform.SetParent(landmarksRoot, false);
+            office.transform.position = new Vector3(0f, 0.02f, 75.5f);
+
+            // Municipal limestone courtyard pavilion & awning trim in front of CityHall_Permits
+            CreateBox("MunicipalFloor", office.transform, new Vector3(0, 0.04f, 0), new Vector3(16.5f, 0.08f, 8.0f), new Color(0.84f, 0.82f, 0.78f));
+            CreateBox("MunicipalCanopy", office.transform, new Vector3(0, 3.35f, -3.4f), new Vector3(15.6f, 0.48f, 0.55f), new Color(0.12f, 0.22f, 0.38f));
+
+            SpawnResourcePropOrBox("Government/PFB_GovtDocumentCounter", "DocumentCounter", office.transform, new Vector3(-4.5f, 0.08f, 1.4f), new Vector3(3.6f, 1.1f, 1.0f), new Color(0.44f, 0.25f, 0.12f));
+            SpawnResourcePropOrBox("Government/PFB_GovtWorkstationDesk", "PlanningWorkstation", office.transform, new Vector3(0.4f, 0.08f, 1.4f), new Vector3(2.2f, 0.8f, 1.0f), new Color(0.44f, 0.25f, 0.12f));
+            SpawnResourcePropOrBox("Government/PFB_GovtWaitingBenchKiosk", "WaitingAreaAndKiosk", office.transform, new Vector3(4.8f, 0.08f, -1.2f), new Vector3(2.8f, 1.1f, 0.9f), new Color(0.15f, 0.24f, 0.36f));
+            SpawnResourcePropOrBox("Government/PFB_GovtSignagePylon", "GovernmentSignagePylon", office.transform, new Vector3(-6.8f, 0.08f, -2.8f), new Vector3(1.4f, 2.8f, 0.4f), new Color(0.14f, 0.22f, 0.36f));
+
+            SpawnGovtNpc("Government/PFB_GovtNPC_CityPlanner", GovernmentOfficerRole.CityPlanningOfficer, "Arthur Pendelton", "dept_urban_planning",
+                "Welcome to Urban Planning! Submit blueprints for zoning and building permit approval.", office.transform, new Vector3(-1.4f, 0.08f, 2.2f));
+            SpawnGovtNpc("Government/PFB_GovtNPC_BuildingInspector", GovernmentOfficerRole.BuildingInspector, "Marcus Sterling", "dept_building_permission",
+                "Building Inspector Desk: schedule foundation, rebar, structural, and completion inspections.", office.transform, new Vector3(0.4f, 0.08f, 2.2f));
+            SpawnGovtNpc("Government/PFB_GovtNPC_ZoningOfficer", GovernmentOfficerRole.ZoningOfficer, "Devon Brooks", "dept_land_zoning",
+                "Zoning Desk: check setbacks, FAR/FSI, height limits, and plot road coverage.", office.transform, new Vector3(-4.5f, 0.08f, 2.3f));
+            SpawnGovtNpc("Government/PFB_GovtNPC_FireInspector", GovernmentOfficerRole.FireSafetyInspector, "Chief Lucas Hale", "dept_fire_safety",
+                "Fire Safety Inspection: ensuring proper egress, stairways, and fire tender clearance.", office.transform, new Vector3(2.8f, 0.08f, 1.9f));
+            SpawnGovtNpc("Government/PFB_GovtNPC_EnvironmentalOfficer", GovernmentOfficerRole.EnvironmentalOfficer, "Dr. Aria Lin", "dept_environmental",
+                "Environmental Dept: reviewing permeable yard cover, stormwater & industrial buffers.", office.transform, new Vector3(5.0f, 0.08f, 1.7f));
+            SpawnGovtNpc("Government/PFB_GovtNPC_MunicipalOfficer", GovernmentOfficerRole.MunicipalOfficer, "Nora Alvarez", "dept_municipal_inspection",
+                "Municipal Counter: resolve violations, pay fines & receive your Occupancy Certificate.", office.transform, new Vector3(-5.8f, 0.08f, 0.2f));
+        }
+
+        private static void SpawnGovtNpc(string resPath, GovernmentOfficerRole role, string officerName, string deptId, string greeting, Transform parent, Vector3 localPos)
+        {
+            var prefab = Resources.Load<GameObject>(resPath);
+            GameObject go;
+            if (prefab != null)
+            {
+                go = Instantiate(prefab, parent);
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                go.transform.SetParent(parent, false);
+                go.transform.localScale = new Vector3(0.55f, 0.9f, 0.55f);
+            }
+            go.name = $"GovtOfficer_{role}";
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            var npc = go.GetComponent<GovernmentOfficerNpc>() ?? go.AddComponent<GovernmentOfficerNpc>();
+            npc.Configure(role, officerName, deptId, greeting);
         }
 
         private static void BuildBankBranchLobby(Transform landmarksRoot)

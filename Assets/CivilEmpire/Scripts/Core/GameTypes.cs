@@ -234,6 +234,56 @@ namespace CivilEmpire.Core
         CustomRange = 4
     }
 
+    public enum PermitApplicationStatus
+    {
+        Draft = 0,
+        Submitted = 1,
+        UnderReview = 2,
+        RevisionRequired = 3,
+        Approved = 4,
+        Rejected = 5,
+        Expired = 6
+    }
+
+    public enum GovernmentOfficerRole
+    {
+        CityPlanningOfficer = 0,
+        BuildingInspector = 1,
+        ZoningOfficer = 2,
+        FireSafetyInspector = 3,
+        EnvironmentalOfficer = 4,
+        MunicipalOfficer = 5
+    }
+
+    public enum ConstructionCheckpointType
+    {
+        SitePreparationInspection = 0,
+        FoundationInspection = 1,
+        ReinforcementInspection = 2,
+        StructuralInspection = 3,
+        ElectricalAndPlumbingInspection = 4,
+        FireSafetyInspection = 5,
+        FinalCompletionInspection = 6
+    }
+
+    public enum CheckpointOutcome
+    {
+        Pending = 0,
+        Passed = 1,
+        CorrectionsRequested = 2,
+        Failed = 3
+    }
+
+    public enum GovernmentViolationCategory
+    {
+        NoPermit = 0,
+        UnauthorizedExtraFloors = 1,
+        SetbackViolation = 2,
+        MissingSafetyEquipment = 3,
+        FailedInspection = 4,
+        UnauthorizedDesignChange = 5
+    }
+
     public enum GraphicsTier
     {
         Low = 0,

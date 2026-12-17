@@ -38,6 +38,7 @@ namespace CivilEmpire.UI
             LandBuild,
             Architect2D,
             Bank,
+            Government,
             Market,
             Workers,
             Property,
@@ -59,6 +60,7 @@ namespace CivilEmpire.UI
         private GraphicsQualityService _quality;
         private GameSessionCoordinator _session;
         private BackendApiClient _api;
+        private OnlineAuthService _auth;
         private CityWorldManager _world;
         private PlayerController _player;
         private CameraRigController _cameraRig;
@@ -84,6 +86,10 @@ namespace CivilEmpire.UI
         private WorkerMarketplaceDashboard _workerDashboard;
         private MarketMarketplacePanel _marketDashboard;
         private FinancialBankingPanel _financialPanel;
+        private GovernmentServicesPanel _governmentPanel;
+        private MultiplayerSessionPanel _multiplayerPanel;
+
+        public MultiplayerSessionPanel MultiplayerDashboard => _multiplayerPanel;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
@@ -104,6 +110,9 @@ namespace CivilEmpire.UI
             EventBus.Subscribe<CameraModeChangedEvent>(OnCameraModeChanged);
             EventBus.Subscribe<WeatherChangedEvent>(OnWeatherChanged);
             EventBus.Subscribe<BackendConnectionChangedEvent>(OnBackendChanged);
+            EventBus.Subscribe<OnlineAuthChangedEvent>(OnOnlineAuthOrSessionChanged);
+            EventBus.Subscribe<MultiplayerSessionChangedEvent>(OnMultiplayerChanged);
+            EventBus.Subscribe<MultiplayerPresenceUpdatedEvent>(OnPresenceChanged);
             EventBus.Subscribe<InteractableFocusedEvent>(OnInteractableFocused);
             EventBus.Subscribe<FocusedPlotChangedEvent>(OnFocusedPlotChanged);
             EventBus.Subscribe<LandRegistryUpdatedEvent>(OnLandRegistryUpdated);
@@ -117,6 +126,7 @@ namespace CivilEmpire.UI
             EventBus.Subscribe<DeliveriesUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
             EventBus.Subscribe<ContractsUpdatedEvent>(OnContractsUpdated);
             EventBus.Subscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
+            EventBus.Subscribe<PermitOrInspectionChangedEvent>(OnPermitOrInspectionUpdated);
             EventBus.Subscribe<RewardedAdResultEvent>(OnRewardedAdResult);
         }
 
@@ -128,6 +138,9 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<CameraModeChangedEvent>(OnCameraModeChanged);
             EventBus.Unsubscribe<WeatherChangedEvent>(OnWeatherChanged);
             EventBus.Unsubscribe<BackendConnectionChangedEvent>(OnBackendChanged);
+            EventBus.Unsubscribe<OnlineAuthChangedEvent>(OnOnlineAuthOrSessionChanged);
+            EventBus.Unsubscribe<MultiplayerSessionChangedEvent>(OnMultiplayerChanged);
+            EventBus.Unsubscribe<MultiplayerPresenceUpdatedEvent>(OnPresenceChanged);
             EventBus.Unsubscribe<InteractableFocusedEvent>(OnInteractableFocused);
             EventBus.Unsubscribe<FocusedPlotChangedEvent>(OnFocusedPlotChanged);
             EventBus.Unsubscribe<LandRegistryUpdatedEvent>(OnLandRegistryUpdated);
@@ -141,6 +154,7 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<DeliveriesUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
             EventBus.Unsubscribe<ContractsUpdatedEvent>(OnContractsUpdated);
             EventBus.Unsubscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
+            EventBus.Unsubscribe<PermitOrInspectionChangedEvent>(OnPermitOrInspectionUpdated);
             EventBus.Unsubscribe<RewardedAdResultEvent>(OnRewardedAdResult);
         }
 
@@ -156,12 +170,16 @@ namespace CivilEmpire.UI
         private void OnCameraModeChanged(CameraModeChangedEvent _) => RefreshTopBar();
         private void OnWeatherChanged(WeatherChangedEvent _) => RefreshTopBar();
         private void OnBackendChanged(BackendConnectionChangedEvent _) => RefreshTopBar();
+        private void OnOnlineAuthOrSessionChanged(OnlineAuthChangedEvent _) { RefreshTopBar(); if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
+        private void OnMultiplayerChanged(MultiplayerSessionChangedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
+        private void OnPresenceChanged(MultiplayerPresenceUpdatedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
         private void OnFocusedPlotChanged(FocusedPlotChangedEvent evt) => RefreshPlotExploreCard(evt.Plot);
         private void OnLandRegistryUpdated(LandRegistryUpdatedEvent _) { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); }
         private void OnPlotPurchased(PlotPurchasedEvent _) { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); }
         private void OnConstructionStageUpdated(ConstructionStageUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
         private void OnWorkersUpdated(WorkersUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnLoansUpdated(LoansUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnPermitOrInspectionUpdated(PermitOrInspectionChangedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
         private void OnInventoryUpdated(InventoryUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnOrdersOrDeliveriesUpdated(OrdersUpdatedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Market) RebuildActiveTab(); }
         private void OnOrdersOrDeliveriesUpdated(DeliveriesUpdatedEvent _) { if (_drawerOpen && _activeTab == ConsoleTab.Market) RebuildActiveTab(); }
@@ -191,6 +209,7 @@ namespace CivilEmpire.UI
             _quality = FindAnyObjectByType<GraphicsQualityService>();
             _session = FindAnyObjectByType<GameSessionCoordinator>();
             _api = FindAnyObjectByType<BackendApiClient>();
+            _auth = FindAnyObjectByType<OnlineAuthService>();
             _world = FindAnyObjectByType<CityWorldManager>();
             _player = FindAnyObjectByType<PlayerController>();
             _cameraRig = FindAnyObjectByType<CameraRigController>();
@@ -339,6 +358,7 @@ namespace CivilEmpire.UI
             AddTabButton(tabStrip, "Build", ConsoleTab.LandBuild);
             AddTabButton(tabStrip, "Architect", ConsoleTab.Architect2D);
             AddTabButton(tabStrip, "Banks", ConsoleTab.Bank);
+            AddTabButton(tabStrip, "Govt", ConsoleTab.Government);
             AddTabButton(tabStrip, "Market", ConsoleTab.Market);
             AddTabButton(tabStrip, "Workers", ConsoleTab.Workers);
             AddTabButton(tabStrip, "Property", ConsoleTab.Property);
@@ -410,6 +430,23 @@ namespace CivilEmpire.UI
                 _banking,
                 _economy,
                 _properties,
+                _land,
+                SetStatusBanner,
+                RebuildActiveTab);
+
+            _governmentPanel = new GovernmentServicesPanel(
+                _permits,
+                _land,
+                _economy,
+                () => _approvedDesign,
+                SetStatusBanner,
+                RebuildActiveTab);
+
+            _multiplayerPanel = new MultiplayerSessionPanel(
+                _multiplayer,
+                _auth,
+                _api,
+                _economy,
                 _land,
                 SetStatusBanner,
                 RebuildActiveTab);
@@ -633,6 +670,7 @@ namespace CivilEmpire.UI
                     break;
                 case ConsoleTab.Architect2D: BuildArchitecture2DTab(); break;
                 case ConsoleTab.Bank: BuildBankTab(); break;
+                case ConsoleTab.Government: BuildGovernmentTab(); break;
                 case ConsoleTab.Market: BuildMarketTab(); break;
                 case ConsoleTab.Workers: BuildWorkersTab(); break;
                 case ConsoleTab.Property: BuildPropertyTab(); break;
@@ -851,6 +889,25 @@ namespace CivilEmpire.UI
             });
         }
 
+        public GovernmentServicesPanel GovernmentDashboard => _governmentPanel;
+
+        public void OpenGovernmentNpcDialogue(CivilEmpire.Construction.GovernmentOfficerNpc npc)
+        {
+            if (npc == null) return;
+            OpenDrawerTab(ConsoleTab.Government);
+            _governmentPanel?.OpenForOfficerNpc(npc);
+        }
+
+        private void BuildGovernmentTab()
+        {
+            if (_governmentPanel != null)
+            {
+                _governmentPanel.BuildDashboard(_drawerContentRoot, _drawerHeaderText);
+                return;
+            }
+            _drawerHeaderText.text = "CITY GOVERNMENT — ZONING, PERMITS & INSPECTIONS";
+        }
+
         public FinancialBankingPanel FinancialDashboard => _financialPanel;
 
         public void OpenBankNpcDialogue(CivilEmpire.Banking.BankStaffNpc npc)
@@ -950,39 +1007,12 @@ namespace CivilEmpire.UI
 
         private void BuildMultiplayerTab()
         {
-            _drawerHeaderText.text = "MULTIPLAYER CONTRACTS, BIDDING & CO-OP CONSTRUCTION";
-            var col = CreateColumn("MPCol", 0.02f, 0.98f);
-            if (_multiplayer == null) return;
-
-            UIBuilderHelper.CreateButton("ToggleMP", col,
-                _multiplayer.IsInMultiplayerSession ? $"Connected to {_multiplayer.ActiveRoomName} (Click to Disconnect)" : "Join Cooperative City Session",
-                _multiplayer.IsInMultiplayerSession ? new Color(0.18f, 0.56f, 0.34f) : new Color(0.20f, 0.38f, 0.62f), () =>
-                {
-                    if (_multiplayer.IsInMultiplayerSession) _multiplayer.LeaveSession();
-                    else _multiplayer.JoinOrCreateSession("CivilCity-Global-01");
-                    RebuildActiveTab();
-                });
-
-            UIBuilderHelper.CreateButton("PostContract", col, "Post New Co-op Construction Contract ($25,000)", new Color(0.62f, 0.40f, 0.16f), () =>
+            if (_multiplayerPanel != null)
             {
-                string pid = _land?.SelectedPlot != null ? _land.SelectedPlot.PlotId : "PLOT-COM-01";
-                _multiplayer.TryPostContract(pid, $"Co-op Build on {pid}", 25000, 3, true, out _);
-                RebuildActiveTab();
-            });
-
-            foreach (var c in _multiplayer.Contracts)
-            {
-                string status = c.isCompleted ? "COMPLETED" : $"Budget ${c.rewardBudget:N0} | Top Bid: {c.winningBidderName ?? "None"}";
-                UIBuilderHelper.CreateButton($"Ctr_{c.contractId}", col, $"{c.title} ({c.zone}) — {status} [Click to Bid/Complete]",
-                    new Color(0.20f, 0.28f, 0.38f), () =>
-                    {
-                        if (string.IsNullOrEmpty(c.winningBidderId))
-                            _multiplayer.TryPlaceBid(c.contractId, c.rewardBudget * 0.92, _economy?.CompanyName ?? "Builder");
-                        else if (!c.isCompleted)
-                            _multiplayer.TryCompleteContract(c.contractId);
-                        RebuildActiveTab();
-                    }, 15);
+                _multiplayerPanel.BuildUI(_drawerContentRoot, _drawerHeaderText);
+                return;
             }
+            _drawerHeaderText.text = "MULTIPLAYER FOUNDATION (PHASE 11A)";
         }
 
         private void BuildSettingsTab()
@@ -1036,6 +1066,8 @@ namespace CivilEmpire.UI
             var vlg = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 8;
             vlg.padding = new RectOffset(10, 10, 10, 10);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             return panel;

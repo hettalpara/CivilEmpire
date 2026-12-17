@@ -504,6 +504,53 @@ namespace CivilEmpire.Construction
             if (permits == null) return false;
 
             var rec = permits.GetRecord(_plot.PlotId);
+            if (permits.HasUnresolvedViolations(_plot.PlotId))
+            {
+                gateMessage = "Work stopped: resolve open Municipal Violation Notices before continuing construction.";
+                return true;
+            }
+
+            if (rec.strictCheckpointGating)
+            {
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.Excavation &&
+                    !permits.IsCheckpointPassed(_plot.PlotId, ConstructionCheckpointType.SitePreparationInspection))
+                {
+                    gateMessage = "Site Preparation Inspection required before Excavation!";
+                    return true;
+                }
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.Foundation &&
+                    !permits.IsCheckpointPassed(_plot.PlotId, ConstructionCheckpointType.FoundationInspection))
+                {
+                    gateMessage = "Foundation Inspection required before Foundation concrete pour!";
+                    return true;
+                }
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.StructuralFramework &&
+                    !permits.IsCheckpointPassed(_plot.PlotId, ConstructionCheckpointType.ReinforcementInspection))
+                {
+                    gateMessage = "Reinforcement Inspection required before Structural Framework!";
+                    return true;
+                }
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.ElectricalAndPlumbing &&
+                    rec.inspectionStatus < InspectionStatus.StructuralPassed)
+                {
+                    gateMessage = "Structural Inspection required after Structural Framework before Electrical & Plumbing!";
+                    return true;
+                }
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.Plastering &&
+                    !permits.IsCheckpointPassed(_plot.PlotId, ConstructionCheckpointType.ElectricalAndPlumbingInspection))
+                {
+                    gateMessage = "Electrical & Plumbing Inspection required before Plastering!";
+                    return true;
+                }
+                if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.Finishing &&
+                    !permits.IsCheckpointPassed(_plot.PlotId, ConstructionCheckpointType.FireSafetyInspection))
+                {
+                    gateMessage = "Fire Safety Inspection required before Finishing!";
+                    return true;
+                }
+                return false;
+            }
+
             if ((int)CurrentLifecycleStage >= (int)ConstructionLifecycleStage.ElectricalAndPlumbing &&
                 rec.inspectionStatus < InspectionStatus.StructuralPassed)
             {

@@ -191,9 +191,10 @@ namespace CivilEmpire.Property
             if (economy != null && economy.ActiveMode != GameModeType.FreeBuild && permits != null)
             {
                 var rec = permits.GetRecord(site.Plot.PlotId);
-                if (rec.inspectionStatus != InspectionStatus.OccupancyCertified)
+                if (rec.inspectionStatus != InspectionStatus.OccupancyCertified ||
+                    permits.GetOccupancyCertificate(site.Plot.PlotId) == null)
                 {
-                    reason = "Final Occupancy Inspection required before selling or renting.";
+                    reason = "Final Occupancy Inspection & Certificate required before selling or renting.";
                     return false;
                 }
             }
@@ -271,9 +272,10 @@ namespace CivilEmpire.Property
             if (economy != null && economy.ActiveMode != GameModeType.FreeBuild && permits != null)
             {
                 var rec = permits.GetRecord(site.Plot.PlotId);
-                if (rec.inspectionStatus != InspectionStatus.OccupancyCertified)
+                if (rec.inspectionStatus != InspectionStatus.OccupancyCertified ||
+                    permits.GetOccupancyCertificate(site.Plot.PlotId) == null)
                 {
-                    message = "Final Occupancy Inspection required before leasing.";
+                    message = "Final Occupancy Inspection & Certificate required before leasing.";
                     return false;
                 }
             }

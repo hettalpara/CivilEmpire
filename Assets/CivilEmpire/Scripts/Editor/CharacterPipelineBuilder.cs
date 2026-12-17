@@ -30,6 +30,16 @@ namespace CivilEmpire.Editor
             "BankNPC_Cashier"
         };
 
+        private static readonly string[] Phase10GovtNpcIds =
+        {
+            "GovtNPC_CityPlanner",
+            "GovtNPC_BuildingInspector",
+            "GovtNPC_ZoningOfficer",
+            "GovtNPC_FireInspector",
+            "GovtNPC_EnvironmentalOfficer",
+            "GovtNPC_MunicipalOfficer"
+        };
+
         private static readonly string[] Phase7ProfessionIds =
         {
             "Worker_CivilEngineer",
@@ -84,6 +94,7 @@ namespace CivilEmpire.Editor
 
             BuildPhase7WorkerPrefabsAndTools();
             BuildPhase9BankNpcsAndFurniture();
+            BuildPhase10GovernmentNpcsAndOffice();
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -207,6 +218,78 @@ namespace CivilEmpire.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[CharacterPipelineBuilder] Built Phase 9 Bank NPC Animator, 4 Humanoid Bank Staff prefabs & 3 Interior Furniture prefabs.");
+        }
+
+        [MenuItem("CivilEmpire/Phase 10/Build Government Officer NPCs & Office Prefabs")]
+        public static void BuildPhase10GovernmentNpcsAndOffice()
+        {
+            EnsureDir("Assets/CivilEmpire/Animations");
+            EnsureDir("Assets/CivilEmpire/Resources/Government");
+
+            foreach (string id in Phase10GovtNpcIds)
+            {
+                ConfigureHumanoidFbx($"Assets/CivilEmpire/Models/Characters/{id}.fbx");
+            }
+
+            string refFbx = $"Assets/CivilEmpire/Models/Characters/{Phase10GovtNpcIds[0]}.fbx";
+            var govtCtrl = BuildBankNpcAnimatorController(refFbx, "Assets/CivilEmpire/Animations/CivilEmpireGovtNPC.controller");
+
+            var roleMap = new (string fbxId, GovernmentOfficerRole role, string npcName, string deptId, string greeting)[]
+            {
+                ("GovtNPC_CityPlanner", GovernmentOfficerRole.CityPlanningOfficer, "Arthur Pendelton", "dept_urban_planning",
+                    "City Planning Desk: let's verify height limits, skyline fit & approve your building permit."),
+                ("GovtNPC_BuildingInspector", GovernmentOfficerRole.BuildingInspector, "Marcus Sterling", "dept_building_permission",
+                    "Building Inspection Unit: request foundation, structural, MEP & final completion sign-offs here."),
+                ("GovtNPC_ZoningOfficer", GovernmentOfficerRole.ZoningOfficer, "Devon Brooks", "dept_land_zoning",
+                    "Land & Zoning Desk: check FAR/FSI, road access, coverage & front/rear/side setbacks by district."),
+                ("GovtNPC_FireInspector", GovernmentOfficerRole.FireSafetyInspector, "Chief Lucas Hale", "dept_fire_safety",
+                    "Fire & Safety Marshall: verifying egress staircases, fire truck access lanes & extinguisher readiness."),
+                ("GovtNPC_EnvironmentalOfficer", GovernmentOfficerRole.EnvironmentalOfficer, "Dr. Aria Lin", "dept_environmental",
+                    "Environmental Review: ensuring open green yard ratios, drainage, and industrial dust filtration."),
+                ("GovtNPC_MunicipalOfficer", GovernmentOfficerRole.MunicipalOfficer, "Nora Alvarez", "dept_municipal_inspection",
+                    "Municipal Registry Counter: pay compliance fines, resolve violation notices, and collect Occupancy Certificates.")
+            };
+
+            foreach (var (fbxId, role, npcName, deptId, greet) in roleMap)
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/CivilEmpire/Models/Characters/{fbxId}.fbx");
+                if (model == null) continue;
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                go.name = $"PFB_{fbxId}";
+                var anim = go.GetComponent<Animator>() ?? go.AddComponent<Animator>();
+                anim.runtimeAnimatorController = govtCtrl;
+                anim.applyRootMotion = false;
+
+                var col = go.AddComponent<CapsuleCollider>();
+                col.center = new Vector3(0f, 0.9f, 0f);
+                col.radius = 0.42f;
+                col.height = 1.8f;
+
+                var npc = go.AddComponent<CivilEmpire.Construction.GovernmentOfficerNpc>();
+                npc.Configure(role, npcName, deptId, greet);
+
+                string outPath = $"Assets/CivilEmpire/Resources/Government/PFB_{fbxId}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(go, outPath);
+                Object.DestroyImmediate(go);
+            }
+
+            foreach (string furn in new[] { "GovtDocumentCounter", "GovtWorkstationDesk", "GovtWaitingBenchKiosk", "GovtSignagePylon" })
+            {
+                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/CivilEmpire/Models/Government/{furn}.fbx");
+                if (fbx == null) continue;
+                var go = new GameObject($"PFB_{furn}");
+                var mod = (GameObject)PrefabUtility.InstantiatePrefab(fbx, go.transform);
+                mod.name = "Model";
+                var bc = go.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, 0.65f, 0f);
+                bc.size = furn == "GovtSignagePylon" ? new Vector3(1.6f, 3.0f, 0.7f) : new Vector3(2.8f, 1.3f, 1.2f);
+                PrefabUtility.SaveAsPrefabAsset(go, $"Assets/CivilEmpire/Resources/Government/PFB_{furn}.prefab");
+                Object.DestroyImmediate(go);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[CharacterPipelineBuilder] Built Phase 10 Government Animator, 6 Uniformed Officer NPCs & 4 Municipal Office prefabs.");
         }
 
         private static AnimatorController BuildBankNpcAnimatorController(string clipSourceFbx, string outPath)

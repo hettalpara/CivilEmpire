@@ -15,6 +15,7 @@ import {
 } from './database/entities';
 import { EconomyService } from './services/economy.service';
 import { MultiplayerGateway } from './services/multiplayer.gateway';
+import { MultiplayerSessionService } from './services/multiplayer-session.service';
 import { RedisCacheService } from './services/redis-cache.service';
 
 const dbImports =
@@ -57,6 +58,6 @@ const dbImports =
     }),
   ],
   controllers: [GameController, AdminController],
-  providers: [RedisCacheService, EconomyService, MultiplayerGateway],
+  providers: [RedisCacheService, EconomyService, MultiplayerSessionService, MultiplayerGateway],
 })
 export class AppModule {}

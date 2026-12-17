@@ -1,10 +1,13 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Headers,
   Param,
+  Patch,
   Post,
+  Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -12,6 +15,7 @@ import { JwtService } from '@nestjs/jwt';
 import { EconomyService } from '../services/economy.service';
 import { BASE_MATERIAL_PRICES, SIX_BANKS } from '../services/domain-constants';
 import { MultiplayerGateway } from '../services/multiplayer.gateway';
+import { MultiplayerSessionService } from '../services/multiplayer-session.service';
 import { RedisCacheService } from '../services/redis-cache.service';
 
 @Controller('api/v1')
@@ -21,6 +25,7 @@ export class GameController {
     private readonly jwt: JwtService,
     private readonly gateway: MultiplayerGateway,
     private readonly redis: RedisCacheService,
+    private readonly mpSessions: MultiplayerSessionService,
   ) {}
 
   @Get('health')
@@ -33,24 +38,225 @@ export class GameController {
     };
   }
 
-  @Post('auth/login')
-  async login(@Body() body: { provider: string; idToken?: string; username?: string; deviceId?: string }) {
-    const username = (body.username || 'CivilBuilder').slice(0, 32);
-    const firebaseUid = body.provider === 'firebase' && body.idToken ? `fb_${body.idToken.slice(0, 16)}` : null;
-    const playerId = firebaseUid || `p_${(body.deviceId || username).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}`;
-
-    const player = await this.economy.getOrCreatePlayer(playerId, username, firebaseUid, body.deviceId || null);
-    const accessToken = await this.jwt.signAsync({ sub: player.id, username: player.username });
+  @Post('auth/register')
+  async register(
+    @Body() body: { email: string; password: string; username: string; profession?: string },
+  ) {
+    const { account, profile } = this.mpSessions.registerAccount(
+      body.email,
+      body.password,
+      body.username,
+      body.profession,
+    );
+    const player = await this.economy.getOrCreatePlayer(account.playerId, account.username, null, null);
+    const session = this.mpSessions.createSessionRecord(player.id);
+    const accessToken = await this.jwt.signAsync({
+      sub: player.id,
+      username: player.username,
+      sessionId: session.sessionId,
+      provider: 'registered',
+    });
 
     return {
       accessToken,
+      sessionId: session.sessionId,
+      provider: 'registered',
       playerId: player.id,
       username: player.username,
       cashBalance: player.cashBalance,
       creditScore: player.creditScore,
       xp: player.xp,
       unlockedWorkerSlots: player.unlockedWorkerSlots,
+      profile,
     };
+  }
+
+  @Post('auth/login')
+  async login(
+    @Body()
+    body: {
+      provider: string;
+      idToken?: string;
+      username?: string;
+      deviceId?: string;
+      email?: string;
+      password?: string;
+    },
+  ) {
+    const provider = (body.provider || 'guest').toLowerCase();
+    let playerId = '';
+    let username = (body.username || 'CivilBuilder').slice(0, 32);
+    let firebaseUid: string | null = null;
+
+    if (provider === 'registered') {
+      const account = this.mpSessions.verifyCredentials(body.email || '', body.password || '');
+      playerId = account.playerId;
+      username = account.username;
+    } else if (provider === 'firebase') {
+      if (process.env.ALLOW_DEV_FIREBASE_STUB !== 'true') {
+        throw new UnauthorizedException('Firebase Admin SDK credentials are not configured on this server.');
+      }
+      if (!body.idToken || body.idToken.length < 16) {
+        throw new BadRequestException('Invalid Firebase ID token.');
+      }
+      firebaseUid = `fb_${body.idToken.slice(0, 16)}`;
+      playerId = firebaseUid;
+    } else {
+      playerId = `p_${(body.deviceId || username).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'guest'}`;
+    }
+
+    const player = await this.economy.getOrCreatePlayer(playerId, username, firebaseUid, body.deviceId || null);
+    const profile = this.mpSessions.upsertProfile(player.id, player.username, undefined, undefined, player.xp);
+    const session = this.mpSessions.createSessionRecord(player.id);
+    const accessToken = await this.jwt.signAsync({
+      sub: player.id,
+      username: player.username,
+      sessionId: session.sessionId,
+      provider,
+    });
+
+    return {
+      accessToken,
+      sessionId: session.sessionId,
+      provider,
+      playerId: player.id,
+      username: player.username,
+      cashBalance: player.cashBalance,
+      creditScore: player.creditScore,
+      xp: player.xp,
+      unlockedWorkerSlots: player.unlockedWorkerSlots,
+      profile,
+    };
+  }
+
+  @Post('auth/logout')
+  async logout(@Req() req: { headers: Record<string, string | undefined> }) {
+    const authPayload = await this.extractAuthPayload(req);
+    if (authPayload.sessionId) {
+      this.mpSessions.revokeSession(authPayload.sessionId, authPayload.sub);
+    }
+    return { loggedOut: true };
+  }
+
+  @Get('players/me')
+  async getMyProfile(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.mpSessions.getOwnProfile(playerId);
+  }
+
+  @Patch('players/me')
+  async updateMyProfile(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body()
+    body: {
+      displayName?: string;
+      companyName?: string;
+      primaryProfession?: string;
+      bio?: string;
+      isPublicProfile?: boolean;
+    },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    return this.mpSessions.updateProfile(playerId, body || {});
+  }
+
+  @Get('players/:playerId/profile')
+  async getPublicProfile(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('playerId') targetId: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.mpSessions.getPublicProfile(targetId);
+  }
+
+  @Get('multiplayer/sessions')
+  async listMultiplayerSessions(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('search') search?: string,
+    @Query('includePrivate') includePrivate?: string,
+    @Query('region') region?: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.mpSessions.listSessions({
+      search,
+      includePrivate: includePrivate === 'true',
+      region,
+    });
+  }
+
+  @Post('multiplayer/sessions')
+  async createMultiplayerSession(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body()
+    body: {
+      roomName: string;
+      isPrivate?: boolean;
+      joinCode?: string;
+      maxPlayers?: number;
+      region?: string;
+      gameMode?: string;
+      providerKind?: string;
+    },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    return this.mpSessions.createRoom(playerId, body);
+  }
+
+  @Post('multiplayer/sessions/:roomId/join')
+  async joinMultiplayerSession(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+    @Body() body?: { joinCode?: string },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const summary = this.mpSessions.joinRoom(roomId, playerId, body?.joinCode);
+    this.gateway.broadcastRoomPresence(roomId, this.mpSessions.getRoomPresence(roomId));
+    return summary;
+  }
+
+  @Post('multiplayer/sessions/:roomId/leave')
+  async leaveMultiplayerSession(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const res = this.mpSessions.leaveRoom(roomId, playerId);
+    if (!res.roomClosed) {
+      try {
+        this.gateway.broadcastRoomPresence(roomId, this.mpSessions.getRoomPresence(roomId));
+      } catch {
+        // Room already closed
+      }
+    }
+    return res;
+  }
+
+  @Post('multiplayer/sessions/:roomId/heartbeat')
+  async heartbeatMultiplayerSession(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+    @Body() body?: { pingMs?: number },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    return this.mpSessions.heartbeat(roomId, playerId, body?.pingMs);
+  }
+
+  @Get('multiplayer/sessions/:roomId/presence')
+  async getRoomPresence(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.mpSessions.getRoomPresence(roomId);
+  }
+
+  @Post('multiplayer/reconnect')
+  async reconnectMultiplayer(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body?: { roomId?: string },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    return this.mpSessions.reconnectPlayer(playerId, body?.roomId);
   }
 
   @Get('banks')
@@ -179,12 +385,22 @@ export class GameController {
   }
 
   private async extractPlayerId(req: { headers: Record<string, string | undefined> }): Promise<string> {
+    const payload = await this.extractAuthPayload(req);
+    return payload.sub;
+  }
+
+  private async extractAuthPayload(
+    req: { headers: Record<string, string | undefined> },
+  ): Promise<{ sub: string; sessionId?: string }> {
     const auth = req.headers.authorization || '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     if (!token) throw new UnauthorizedException('Missing Bearer token');
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(token);
-      return payload.sub;
+      const payload = await this.jwt.verifyAsync<{ sub: string; sessionId?: string }>(token);
+      if (!this.mpSessions.isSessionValid(payload.sessionId)) {
+        throw new UnauthorizedException('Session revoked or expired');
+      }
+      return payload;
     } catch {
       throw new UnauthorizedException('Invalid or expired token');
     }

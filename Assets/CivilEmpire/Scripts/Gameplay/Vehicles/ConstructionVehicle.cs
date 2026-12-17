@@ -178,7 +178,7 @@ namespace CivilEmpire.Vehicles
             bool hasCertifiedOp = workers != null &&
                                   workers.GetAssignedWorkersForPlot(site.Plot.PlotId)
                                       .Exists(w => w.profession == RequiredProfession || w.profession == WorkerProfession.SiteSupervisor);
-            float effectiveBoost = hasCertifiedOp ? siteSpeedBoost : siteSpeedBoost * 0.65f;
+            float effectiveBoost = hasCertifiedOp ? siteSpeedBoost : siteSpeedBoost * 0.70f;
             site.SetMachineryMultiplier(Mathf.Max(site.MachineryMultiplier, 1.0f + effectiveBoost));
 
             msg = hasCertifiedOp
