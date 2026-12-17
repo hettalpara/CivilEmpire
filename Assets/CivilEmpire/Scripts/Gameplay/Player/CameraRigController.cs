@@ -1,0 +1,152 @@
+using CivilEmpire.Core;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace CivilEmpire.Player
+{
+    public readonly struct CameraModeChangedEvent : IGameEvent
+    {
+        public readonly CameraViewMode Mode;
+        public CameraModeChangedEvent(CameraViewMode mode) => Mode = mode;
+    }
+
+    /// <summary>
+    /// Supports First-Person, Third-Person, and Free-Camera modes with touch drag + mouse look + pinch/scroll zoom.
+    /// </summary>
+    public sealed class CameraRigController : MonoBehaviour
+    {
+        [Header("References")]
+        [SerializeField] private Transform targetPivot;
+        [SerializeField] private Camera targetCamera;
+
+        [Header("Settings")]
+        [SerializeField] private CameraViewMode mode = CameraViewMode.ThirdPerson;
+        [SerializeField] private float lookSensitivity = 0.22f;
+        [SerializeField] private float thirdPersonDistance = 6.5f;
+        [SerializeField] private float minZoom = 3.0f;
+        [SerializeField] private float maxZoom = 18.0f;
+        [SerializeField] private float freeCamSpeed = 24f;
+        [SerializeField] private Vector3 firstPersonOffset = new(0f, 1.62f, 0.12f);
+        [SerializeField] private Vector3 thirdPersonPivotOffset = new(0f, 1.45f, 0f);
+        [SerializeField] private LayerMask collisionMask = ~0;
+
+        private float _yaw;
+        private float _pitch = 16f;
+        private Vector2 _pendingTouchLook;
+        private Vector3 _freeCamPos;
+
+        public CameraViewMode Mode => mode;
+        public Camera TargetCamera => targetCamera;
+        public float Yaw => _yaw;
+
+        private void Awake()
+        {
+            if (targetCamera == null) targetCamera = Camera.main;
+            if (targetPivot != null) _yaw = targetPivot.eulerAngles.y;
+            _freeCamPos = transform.position;
+        }
+
+        public void BindTarget(Transform pivot, Camera cam = null)
+        {
+            targetPivot = pivot;
+            if (cam != null) targetCamera = cam;
+            if (targetPivot != null)
+            {
+                _yaw = targetPivot.eulerAngles.y;
+            }
+        }
+
+        public void SetMode(CameraViewMode nextMode)
+        {
+            if (mode == nextMode) return;
+            mode = nextMode;
+            if (mode == CameraViewMode.FreeCamera && targetCamera != null)
+            {
+                _freeCamPos = targetCamera.transform.position;
+            }
+            EventBus.Publish(new CameraModeChangedEvent(mode));
+        }
+
+        public void CycleMode()
+        {
+            int next = ((int)mode + 1) % 3;
+            SetMode((CameraViewMode)next);
+        }
+
+        public void AddLookDelta(Vector2 delta)
+        {
+            _pendingTouchLook += delta;
+        }
+
+        public void AddZoomDelta(float delta)
+        {
+            thirdPersonDistance = Mathf.Clamp(thirdPersonDistance - delta, minZoom, maxZoom);
+        }
+
+        public void MoveFreeCamera(Vector2 moveInput, float verticalInput)
+        {
+            if (mode != CameraViewMode.FreeCamera) return;
+            Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
+            Vector3 move = (rot * new Vector3(moveInput.x, 0f, moveInput.y) + Vector3.up * verticalInput) * (freeCamSpeed * Time.deltaTime);
+            _freeCamPos += move;
+            _freeCamPos.y = Mathf.Clamp(_freeCamPos.y, 1.5f, 90f);
+        }
+
+        private void LateUpdate()
+        {
+            if (targetCamera == null) return;
+
+            Vector2 look = _pendingTouchLook;
+            _pendingTouchLook = Vector2.zero;
+
+            // Optional right-mouse drag on desktop/editor for quick testing
+            if (Mouse.current != null && Mouse.current.rightButton.isPressed)
+            {
+                look += Mouse.current.delta.ReadValue();
+            }
+            if (Mouse.current != null)
+            {
+                float scroll = Mouse.current.scroll.ReadValue().y;
+                if (Mathf.Abs(scroll) > 0.01f)
+                {
+                    AddZoomDelta(scroll * 0.015f);
+                }
+            }
+
+            _yaw += look.x * lookSensitivity;
+            _pitch = Mathf.Clamp(_pitch - look.y * lookSensitivity, -65f, 75f);
+
+            if (mode == CameraViewMode.FreeCamera)
+            {
+                targetCamera.transform.SetPositionAndRotation(_freeCamPos, Quaternion.Euler(_pitch, _yaw, 0f));
+                return;
+            }
+
+            if (targetPivot == null) return;
+
+            if (mode == CameraViewMode.FirstPerson)
+            {
+                Vector3 eyePos = targetPivot.position + firstPersonOffset;
+                targetCamera.transform.SetPositionAndRotation(eyePos, Quaternion.Euler(_pitch, _yaw, 0f));
+            }
+            else
+            {
+                Vector3 pivot = targetPivot.position + thirdPersonPivotOffset;
+                Quaternion orbit = Quaternion.Euler(_pitch, _yaw, 0f);
+                Vector3 desiredPos = pivot - orbit * Vector3.forward * thirdPersonDistance;
+
+                Vector3 dir = desiredPos - pivot;
+                float dist = dir.magnitude;
+                if (dist > 0.05f && Physics.SphereCast(pivot, 0.22f, dir.normalized, out RaycastHit hit, dist, collisionMask, QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.transform != targetPivot && !hit.transform.IsChildOf(targetPivot))
+                    {
+                        desiredPos = pivot + dir.normalized * Mathf.Max(0.8f, hit.distance - 0.15f);
+                    }
+                }
+
+                targetCamera.transform.SetPositionAndRotation(desiredPos, orbit);
+            }
+        }
+    }
+}

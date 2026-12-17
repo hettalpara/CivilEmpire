@@ -1,0 +1,14 @@
+# CIVIL EMPIRE — Development Roadmap & Milestones
+
+| Phase | Milestone | Deliverables | Verification Gate |
+| :---: | :--- | :--- | :--- |
+| **1** | **Architecture & Project Setup** | Folder hierarchy, `.asmdef` modular boundaries, `ARCHITECTURE.md`, `ROADMAP.md`, URP & Android build profiles | Unity compiles cleanly with zero errors |
+| **2** | **Blender 3D Pipeline & Open-World City** | Blender 5.3 procedural FBX assets (worker rig/props, excavator, mixer, dump truck, crane, city props, modular construction parts), `CivilCity` 3-zone city layout, lighting, skybox, dynamic weather | FBX assets imported in Unity with URP Lit materials; PlayMode city render check |
+| **3** | **Playable 3D Core & Mobile Controls** | FPS / TPS / Free-Camera controller, touch joystick + drag look, desktop test input, role toggle (Owner/Engineer vs Worker), interactive raycast targeter | PlayMode player locomotion, camera switching & plot interaction verified |
+| **4** | **Economy, Land, Banking & Workers** | Plot deeds, 6 fictional banks + EMI math, 11-material dynamic marketplace + 4 suppliers, NPC & online worker hiring, XP/levels, 4 free slots + AdMob rewarded slot unlock | EditMode unit tests for EMI, market, worker XP & slot cap pass |
+| **5** | **Architecture Editor & 10-Stage Construction** | Interactive 2D floor plan grid editor, 3D holographic blueprint preview, government permit & inspection flow, 10 progressive 3D construction stages with material consumption | PlayMode full 10-stage build + inspection pass verified |
+| **6** | **Vehicles, Properties & Game Modes** | Drivable construction vehicles with stage speed buffs, property valuation/sell/rental income, company expansion tiers, Career / Multiplayer / Free-Build modes | PlayMode vehicle mount/drive & property sale/rent verified |
+| **7** | **NestJS Backend, PostgreSQL & Redis** | NestJS REST + WebSocket APIs, PostgreSQL schema & migrations, Redis cache + BullMQ background jobs (EMI, rent, salaries, market ticker), anti-cheat validation & audit logs | NestJS Jest unit/integration tests pass; live DB + API verified |
+| **8** | **Multiplayer, Auth & AdMob Integration** | Photon Fusion adapter + WebSocket live sync, contract bidding, co-op construction, Firebase Auth + JWT bridge, AdMob SSV rewarded slots, autosave & reconnect | Multiplayer state sync & auth/ad verification tests pass |
+| **9** | **Next.js Admin Dashboard** | Live telemetry overview, player/economy management, land/loan/contract/inspection controls, anti-cheat flag moderation | Next.js production `npm run build` & lint pass cleanly |
+| **10** | **QA, Profiling & Android APK/AAB Release** | 4-tier URP Quality presets (`Low`–`Ultra`), Unity EditMode/PlayMode suite, Android PlayerSettings (IL2CPP ARM64), release APK/AAB build verification | Full test suites pass + Android build succeeds cleanly |

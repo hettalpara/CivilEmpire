@@ -1,0 +1,809 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using CivilEmpire.Ads;
+using CivilEmpire.Architecture;
+using CivilEmpire.Banking;
+using CivilEmpire.Construction;
+using CivilEmpire.Core;
+using CivilEmpire.Economy;
+using CivilEmpire.Land;
+using CivilEmpire.Market;
+using CivilEmpire.Modes;
+using CivilEmpire.Multiplayer;
+using CivilEmpire.Network;
+using CivilEmpire.Player;
+using CivilEmpire.Property;
+using CivilEmpire.Vehicles;
+using CivilEmpire.Workers;
+using CivilEmpire.World;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace CivilEmpire.UI
+{
+    /// <summary>
+    /// Full runtime Mobile HUD + interactive management console covering every Civil Empire gameplay system:
+    /// Land, 6 Banks, 11-Material Market, Workers + Ad Slots, 2D/3D Architecture Editor,
+    /// 10-Stage Construction + Permits/Inspections, Vehicles, Properties, Multiplayer Contracts, and Settings.
+    /// </summary>
+    public sealed class CivilEmpireHUD : MonoBehaviour
+    {
+        private enum ConsoleTab
+        {
+            LandBuild,
+            Architect2D,
+            Bank,
+            Market,
+            Workers,
+            Property,
+            Multiplayer,
+            Settings
+        }
+
+        private PlayerEconomyManager _economy;
+        private LandManager _land;
+        private BankingManager _banking;
+        private MaterialsMarketManager _market;
+        private WorkerManager _workers;
+        private PermitInspectionManager _permits;
+        private PropertyPortfolioManager _properties;
+        private VehicleFleetManager _vehicles;
+        private MultiplayerManager _multiplayer;
+        private RewardedAdsService _ads;
+        private GraphicsQualityService _quality;
+        private GameSessionCoordinator _session;
+        private BackendApiClient _api;
+        private CityWorldManager _world;
+        private PlayerController _player;
+        private CameraRigController _cameraRig;
+
+        private Text _topStatsText;
+        private Text _statusBannerText;
+        private Text _interactBtnLabel;
+        private Text _workBtnLabel;
+        private Button _interactBtn;
+        private RectTransform _drawerPanel;
+        private RectTransform _drawerContentRoot;
+        private Text _drawerHeaderText;
+
+        private ConsoleTab _activeTab = ConsoleTab.LandBuild;
+        private readonly FloorPlanBlueprint _editorBlueprint = new();
+        private string _selectedBankId = "apex_civic";
+        private string _selectedSupplierId = "civic_depot";
+        private bool _drawerOpen;
+
+        private void Awake()
+        {
+            ResolveDependencies();
+            BuildHudHierarchy();
+        }
+
+        private void OnEnable()
+        {
+            EventBus.Subscribe<EconomyChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<RoleChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<CameraModeChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<WeatherChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<BackendConnectionChangedEvent>(_ => RefreshTopBar());
+            EventBus.Subscribe<InteractableFocusedEvent>(OnInteractableFocused);
+            EventBus.Subscribe<PlotSelectedEvent>(_ => { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<ConstructionStageUpdatedEvent>(_ => { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<WorkersUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<LoansUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<InventoryUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<ContractsUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<PropertiesUpdatedEvent>(_ => { if (_drawerOpen) RebuildActiveTab(); });
+            EventBus.Subscribe<RewardedAdResultEvent>(e => SetStatusBanner(e.Message));
+        }
+
+        private void Start()
+        {
+            RefreshTopBar();
+            SetStatusBanner("Welcome to Civil Empire! Walk to a plot or open Manage to buy land & build.");
+        }
+
+        private void ResolveDependencies()
+        {
+            _economy = FindAnyObjectByType<PlayerEconomyManager>();
+            _land = FindAnyObjectByType<LandManager>();
+            _banking = FindAnyObjectByType<BankingManager>();
+            _market = FindAnyObjectByType<MaterialsMarketManager>();
+            _workers = FindAnyObjectByType<WorkerManager>();
+            _permits = FindAnyObjectByType<PermitInspectionManager>();
+            _properties = FindAnyObjectByType<PropertyPortfolioManager>();
+            _vehicles = FindAnyObjectByType<VehicleFleetManager>();
+            _multiplayer = FindAnyObjectByType<MultiplayerManager>();
+            _ads = FindAnyObjectByType<RewardedAdsService>();
+            _quality = FindAnyObjectByType<GraphicsQualityService>();
+            _session = FindAnyObjectByType<GameSessionCoordinator>();
+            _api = FindAnyObjectByType<BackendApiClient>();
+            _world = FindAnyObjectByType<CityWorldManager>();
+            _player = FindAnyObjectByType<PlayerController>();
+            _cameraRig = FindAnyObjectByType<CameraRigController>();
+        }
+
+        private void BuildHudHierarchy()
+        {
+            if (FindAnyObjectByType<EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                es.transform.SetParent(transform.parent, false);
+            }
+
+            var canvasGo = new GameObject("CivilEmpireCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasGo.transform.SetParent(transform, false);
+            var canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 10;
+
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            // 1. Right-side touch camera drag surface (behind controls)
+            var lookPadGo = UIBuilderHelper.CreatePanel("TouchLookPad", canvas.transform, new Color(0, 0, 0, 0),
+                new Vector2(0.35f, 0f), new Vector2(1f, 0.9f), Vector2.zero, Vector2.zero);
+            var lookPad = lookPadGo.gameObject.AddComponent<TouchLookPad>();
+            lookPad.Bind(_cameraRig);
+
+            // 2. Top HUD bar
+            var topBar = UIBuilderHelper.CreatePanel("TopHudBar", canvas.transform, new Color(0.08f, 0.11f, 0.16f, 0.88f),
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12, -84), new Vector2(-12, -10));
+            _topStatsText = UIBuilderHelper.CreateText("TopStats", topBar, "Loading Civil Empire...", 20, Color.white);
+            var statsRt = _topStatsText.GetComponent<RectTransform>();
+            statsRt.anchorMax = new Vector2(0.62f, 1f);
+
+            // Quick Top Action Buttons
+            CreateAnchoredButton(topBar, "CamBtn", "Cam: TPS", new Vector2(0.63f, 0.12f), new Vector2(0.74f, 0.88f),
+                new Color(0.20f, 0.36f, 0.52f), () => { if (_cameraRig != null) _cameraRig.CycleMode(); });
+            CreateAnchoredButton(topBar, "RoleBtn", "Role", new Vector2(0.75f, 0.12f), new Vector2(0.86f, 0.88f),
+                new Color(0.42f, 0.32f, 0.16f), () => { if (_player != null) _player.ToggleRole(); });
+            CreateAnchoredButton(topBar, "ManageBtn", "MANAGE", new Vector2(0.87f, 0.12f), new Vector2(0.99f, 0.88f),
+                new Color(0.14f, 0.58f, 0.34f), ToggleDrawer);
+
+            // 3. Status toast bar
+            var toastBar = UIBuilderHelper.CreatePanel("StatusBanner", canvas.transform, new Color(0.05f, 0.08f, 0.12f, 0.78f),
+                new Vector2(0.20f, 1f), new Vector2(0.80f, 1f), new Vector2(0, -126), new Vector2(0, -90));
+            _statusBannerText = UIBuilderHelper.CreateText("ToastText", toastBar, "", 17, new Color(0.88f, 0.95f, 1f), TextAnchor.MiddleCenter);
+
+            // 4. Mobile Virtual Joystick (Bottom-Left)
+            var joyBg = UIBuilderHelper.CreatePanel("MobileJoystickBg", canvas.transform, new Color(1f, 1f, 1f, 0.16f),
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(46, 46), new Vector2(236, 236));
+            var joyKnob = UIBuilderHelper.CreatePanel("MobileJoystickKnob", joyBg, new Color(0.95f, 0.74f, 0.18f, 0.85f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-38, -38), new Vector2(38, 38));
+            var joystick = joyBg.gameObject.AddComponent<MobileJoystick>();
+            joystick.Bind(joyBg, joyKnob, _player);
+
+            // 5. Action Buttons (Bottom-Right)
+            _interactBtn = CreateAnchoredButton(canvas.transform, "InteractBtn", "INTERACT",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Color(0.16f, 0.54f, 0.78f),
+                () => { if (_player != null) _player.TriggerInteract(); }, 20);
+            var intRt = _interactBtn.GetComponent<RectTransform>();
+            intRt.offsetMin = new Vector2(-235, 165);
+            intRt.offsetMax = new Vector2(-35, 235);
+            _interactBtnLabel = _interactBtn.GetComponentInChildren<Text>();
+
+            var workBtn = CreateAnchoredButton(canvas.transform, "WorkBtn", "BUILD / WORK",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Color(0.86f, 0.45f, 0.10f),
+                OnWorkActionClicked, 20);
+            var workRt = workBtn.GetComponent<RectTransform>();
+            workRt.offsetMin = new Vector2(-235, 78);
+            workRt.offsetMax = new Vector2(-35, 150);
+            _workBtnLabel = workBtn.GetComponentInChildren<Text>();
+
+            var jumpBtn = CreateAnchoredButton(canvas.transform, "JumpBtn", "JUMP",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Color(0.28f, 0.34f, 0.42f),
+                () => { if (_player != null) _player.RequestJump(); }, 18);
+            var jmpRt = jumpBtn.GetComponent<RectTransform>();
+            jmpRt.offsetMin = new Vector2(-365, 78);
+            jmpRt.offsetMax = new Vector2(-250, 150);
+
+            // 6. Tabbed Management Console Drawer (Center overlay, toggled)
+            _drawerPanel = UIBuilderHelper.CreatePanel("ManagementConsole", canvas.transform, new Color(0.07f, 0.09f, 0.13f, 0.96f),
+                new Vector2(0.06f, 0.08f), new Vector2(0.94f, 0.89f), Vector2.zero, Vector2.zero);
+
+            _drawerHeaderText = UIBuilderHelper.CreateText("Header", _drawerPanel, "CIVIL EMPIRE MANAGEMENT", 22, new Color(0.98f, 0.82f, 0.25f));
+            var hdrRt = _drawerHeaderText.GetComponent<RectTransform>();
+            hdrRt.anchorMin = new Vector2(0.02f, 0.91f);
+            hdrRt.anchorMax = new Vector2(0.86f, 0.99f);
+            hdrRt.offsetMin = Vector2.zero;
+            hdrRt.offsetMax = Vector2.zero;
+
+            CreateAnchoredButton(_drawerPanel, "CloseDrawerBtn", "X CLOSE", new Vector2(0.88f, 0.915f), new Vector2(0.985f, 0.985f),
+                new Color(0.70f, 0.18f, 0.18f), ToggleDrawer, 17);
+
+            // Tab Strip
+            var tabStrip = UIBuilderHelper.CreatePanel("TabStrip", _drawerPanel, new Color(0.11f, 0.14f, 0.20f, 1f),
+                new Vector2(0.015f, 0.82f), new Vector2(0.985f, 0.905f), Vector2.zero, Vector2.zero);
+            var hlg = tabStrip.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 6;
+            hlg.padding = new RectOffset(6, 6, 4, 4);
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            AddTabButton(tabStrip, "Land & Build", ConsoleTab.LandBuild);
+            AddTabButton(tabStrip, "2D/3D Architect", ConsoleTab.Architect2D);
+            AddTabButton(tabStrip, "6 Banks", ConsoleTab.Bank);
+            AddTabButton(tabStrip, "Market", ConsoleTab.Market);
+            AddTabButton(tabStrip, "Workers", ConsoleTab.Workers);
+            AddTabButton(tabStrip, "Properties", ConsoleTab.Property);
+            AddTabButton(tabStrip, "Multiplayer", ConsoleTab.Multiplayer);
+            AddTabButton(tabStrip, "Settings", ConsoleTab.Settings);
+
+            _drawerContentRoot = UIBuilderHelper.CreatePanel("ContentRoot", _drawerPanel, new Color(0.09f, 0.12f, 0.17f, 0.95f),
+                new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.805f), Vector2.zero, Vector2.zero);
+
+            _drawerPanel.gameObject.SetActive(false);
+        }
+
+        private void AddTabButton(Transform parent, string label, ConsoleTab tab)
+        {
+            UIBuilderHelper.CreateButton($"Tab_{tab}", parent, label, new Color(0.18f, 0.26f, 0.36f), () =>
+            {
+                _activeTab = tab;
+                RebuildActiveTab();
+            }, 16);
+        }
+
+        private static Button CreateAnchoredButton(Transform parent, string name, string label, Vector2 aMin, Vector2 aMax, Color color, UnityEngine.Events.UnityAction onClick, int fontSize = 17)
+        {
+            var btn = UIBuilderHelper.CreateButton(name, parent, label, color, onClick, fontSize);
+            var rt = btn.GetComponent<RectTransform>();
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            return btn;
+        }
+
+        private void ToggleDrawer()
+        {
+            _drawerOpen = !_drawerOpen;
+            _drawerPanel.gameObject.SetActive(_drawerOpen);
+            if (_drawerOpen) RebuildActiveTab();
+        }
+
+        private void SetStatusBanner(string msg)
+        {
+            if (_statusBannerText != null) _statusBannerText.text = msg;
+        }
+
+        private void OnInteractableFocused(InteractableFocusedEvent evt)
+        {
+            if (_interactBtnLabel != null)
+            {
+                _interactBtnLabel.text = evt.HasTarget ? "INTERACT" : "SCAN";
+            }
+            if (evt.HasTarget) SetStatusBanner(evt.Prompt);
+        }
+
+        private void OnWorkActionClicked()
+        {
+            if (_land == null || _land.SelectedPlot == null)
+            {
+                SetStatusBanner("Select a land plot first.");
+                return;
+            }
+            var site = _land.SelectedPlot.GetComponent<ConstructionSite>();
+            if (site == null) return;
+            if (!site.HasStarted)
+            {
+                SetStatusBanner("Open Manage -> Land & Build to start construction on this plot.");
+                return;
+            }
+            site.PerformManualWork(0.25f, out string msg);
+            SetStatusBanner(msg);
+            RefreshTopBar();
+        }
+
+        private void RefreshTopBar()
+        {
+            if (_topStatsText == null) return;
+            string cash = _economy != null ? $"${_economy.CashBalance:N0}" : "$0";
+            string credit = _economy != null ? _economy.CreditScore.ToString() : "600";
+            string tier = _economy != null ? _economy.CurrentTier.ToString() : "Solo";
+            string role = _player != null ? (_player.CurrentRole == PlayerRole.OwnerEngineer ? "Owner" : "Worker") : "Owner";
+            string mode = _economy != null ? _economy.ActiveMode.ToString() : "Career";
+            string cam = _cameraRig != null ? _cameraRig.Mode.ToString() : "TPS";
+            string net = _api != null && _api.IsOnline ? "ONLINE" : "LOCAL";
+            string weather = _world != null ? _world.CurrentWeather.ToString() : "Clear";
+
+            _topStatsText.text = $"Cash: {cash} | Credit: {credit} | {tier} | {mode} | {role} | {cam} | {weather} | {net}";
+            if (_workBtnLabel != null && _land != null && _land.SelectedPlot != null)
+            {
+                var site = _land.SelectedPlot.GetComponent<ConstructionSite>();
+                _workBtnLabel.text = site != null && site.HasStarted ? $"WORK ({site.CurrentStage})" : "BUILD / WORK";
+            }
+        }
+
+        private void ClearContentRoot()
+        {
+            for (int i = _drawerContentRoot.childCount - 1; i >= 0; i--)
+            {
+                Destroy(_drawerContentRoot.GetChild(i).gameObject);
+            }
+        }
+
+        private void RebuildActiveTab()
+        {
+            if (_drawerContentRoot == null) return;
+            ClearContentRoot();
+            switch (_activeTab)
+            {
+                case ConsoleTab.LandBuild: BuildLandAndConstructionTab(); break;
+                case ConsoleTab.Architect2D: BuildArchitecture2DTab(); break;
+                case ConsoleTab.Bank: BuildBankTab(); break;
+                case ConsoleTab.Market: BuildMarketTab(); break;
+                case ConsoleTab.Workers: BuildWorkersTab(); break;
+                case ConsoleTab.Property: BuildPropertyTab(); break;
+                case ConsoleTab.Multiplayer: BuildMultiplayerTab(); break;
+                case ConsoleTab.Settings: BuildSettingsTab(); break;
+            }
+        }
+
+        private void BuildLandAndConstructionTab()
+        {
+            _drawerHeaderText.text = "LAND PLOTS, PERMITS & 10-STAGE CONSTRUCTION";
+            var left = CreateColumn("PlotList", 0.01f, 0.45f);
+            var right = CreateColumn("PlotActions", 0.47f, 0.99f);
+
+            if (_land != null)
+            {
+                foreach (var p in _land.Plots)
+                {
+                    string status = p.IsOwned ? "OWNED" : $"${p.LandPrice:N0}";
+                    Color col = _land.SelectedPlot == p ? new Color(0.18f, 0.46f, 0.68f) : new Color(0.18f, 0.22f, 0.28f);
+                    UIBuilderHelper.CreateButton($"Plot_{p.PlotId}", left, $"{p.DisplayName} [{p.Zone}] - {status}", col, () =>
+                    {
+                        _land.SelectPlot(p);
+                        RebuildActiveTab();
+                    }, 15);
+                }
+            }
+
+            var sel = _land != null ? _land.SelectedPlot : null;
+            if (sel == null)
+            {
+                UIBuilderHelper.CreateText("None", right, "No plots found.", 18, Color.white);
+                return;
+            }
+
+            var site = sel.GetComponent<ConstructionSite>();
+            var rec = _permits != null ? _permits.GetRecord(sel.PlotId) : null;
+            var sb = new StringBuilder();
+            sb.AppendLine($"Plot: {sel.DisplayName} ({sel.PlotId})");
+            sb.AppendLine($"Zone: {sel.Zone} | Max Floors: {sel.MaxAllowedFloors} | Price: ${sel.LandPrice:N0}");
+            sb.AppendLine(sel.IsOwned ? $"Deed: {sel.Certificate?.deedId}" : "Status: Available for Purchase");
+            if (rec != null) sb.AppendLine($"Permit: {rec.permitStatus} | Inspection: {rec.inspectionStatus}");
+            if (site != null && site.HasStarted)
+                sb.AppendLine($"Stage: {site.CurrentStage} ({site.StageProgress01 * 100f:F0}%) | Machinery Boost: x{site.MachineryMultiplier:F2}");
+
+            UIBuilderHelper.CreateText("Summary", right, sb.ToString(), 16, new Color(0.9f, 0.95f, 1f));
+
+            if (!sel.IsOwned)
+            {
+                UIBuilderHelper.CreateButton("BuyPlot", right, $"Buy Land (${sel.LandPrice:N0})", new Color(0.15f, 0.56f, 0.28f), () =>
+                {
+                    SetStatusBanner(_land.TryPurchasePlot(sel) ? $"Purchased {sel.DisplayName}!" : "Insufficient funds to purchase plot.");
+                    RebuildActiveTab();
+                }, 17);
+            }
+
+            UIBuilderHelper.CreateButton("ApplyPermit", right, "Apply Government Building Permit", new Color(0.24f, 0.42f, 0.65f), () =>
+            {
+                if (_permits != null)
+                {
+                    _permits.TryApprovePermit(sel, _editorBlueprint, out string msg);
+                    SetStatusBanner(msg);
+                    RebuildActiveTab();
+                }
+            }, 17);
+
+            UIBuilderHelper.CreateButton("Preview3D", right, "Toggle 3D Hologram Preview on Plot", new Color(0.16f, 0.52f, 0.62f), () =>
+            {
+                var prev = sel.GetComponent<Blueprint3DPreviewer>() ?? sel.gameObject.AddComponent<Blueprint3DPreviewer>();
+                prev.ShowPreview(sel.transform, _editorBlueprint);
+                SetStatusBanner("3D Architectural Blueprint preview projected onto plot.");
+            }, 17);
+
+            UIBuilderHelper.CreateButton("StartBuild", right, "Start 10-Stage Construction", new Color(0.76f, 0.42f, 0.10f), () =>
+            {
+                if (site != null)
+                {
+                    site.TryStartProject(_editorBlueprint, out string msg);
+                    SetStatusBanner(msg);
+                    RebuildActiveTab();
+                }
+            }, 17);
+
+            UIBuilderHelper.CreateButton("AdvanceStage", right, "Perform Construction Work (+35%)", new Color(0.84f, 0.50f, 0.12f), () =>
+            {
+                if (site != null)
+                {
+                    site.PerformManualWork(0.35f, out string msg);
+                    SetStatusBanner(msg);
+                    RebuildActiveTab();
+                }
+            }, 17);
+
+            UIBuilderHelper.CreateButton("StructInspect", right, "Request Structural Inspection (After Slabs)", new Color(0.38f, 0.36f, 0.64f), () =>
+            {
+                if (_permits != null && _permits.TryPassStructuralInspection(sel, out string notes))
+                {
+                    SetStatusBanner(notes);
+                    RebuildActiveTab();
+                }
+            }, 16);
+
+            UIBuilderHelper.CreateButton("FinalInspect", right, "Request Final Occupancy Inspection", new Color(0.24f, 0.55f, 0.44f), () =>
+            {
+                if (_permits != null && _permits.TryPassFinalOccupancyInspection(sel, out string notes))
+                {
+                    SetStatusBanner(notes);
+                    RebuildActiveTab();
+                }
+            }, 16);
+        }
+
+        private void BuildArchitecture2DTab()
+        {
+            _drawerHeaderText.text = "2D FLOOR PLAN ARCHITECTURE EDITOR + 3D PREVIEW";
+            var gridHolder = UIBuilderHelper.CreatePanel("Grid2D", _drawerContentRoot, new Color(0.06f, 0.08f, 0.11f),
+                new Vector2(0.02f, 0.04f), new Vector2(0.56f, 0.96f), Vector2.zero, Vector2.zero);
+            var glg = gridHolder.gameObject.AddComponent<GridLayoutGroup>();
+            glg.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            glg.constraintCount = _editorBlueprint.gridWidth;
+            glg.cellSize = new Vector2(54, 48);
+            glg.spacing = new Vector2(4, 4);
+            glg.padding = new RectOffset(14, 14, 14, 14);
+
+            for (int z = _editorBlueprint.gridDepth - 1; z >= 0; z--)
+            {
+                for (int x = 0; x < _editorBlueprint.gridWidth; x++)
+                {
+                    int cx = x;
+                    int cz = z;
+                    var cell = _editorBlueprint.GetCell(cx, cz);
+                    Color c = cell switch
+                    {
+                        BlueprintCellType.RoomFloor => new Color(0.22f, 0.42f, 0.34f),
+                        BlueprintCellType.Wall => new Color(0.75f, 0.35f, 0.24f),
+                        BlueprintCellType.Door => new Color(0.56f, 0.34f, 0.14f),
+                        BlueprintCellType.Window => new Color(0.24f, 0.62f, 0.85f),
+                        BlueprintCellType.Column => new Color(0.75f, 0.75f, 0.78f),
+                        BlueprintCellType.Stairwell => new Color(0.68f, 0.56f, 0.18f),
+                        _ => new Color(0.14f, 0.16f, 0.20f)
+                    };
+                    string shortLbl = cell == BlueprintCellType.Empty ? "." : cell.ToString()[..2].ToUpperInvariant();
+                    UIBuilderHelper.CreateButton($"Cell_{cx}_{cz}", gridHolder, shortLbl, c, () =>
+                    {
+                        _editorBlueprint.CycleCell(cx, cz);
+                        RebuildActiveTab();
+                    }, 15);
+                }
+            }
+
+            var side = CreateColumn("ArchControls", 0.58f, 0.98f);
+            bool valid = _editorBlueprint.Validate(_land?.SelectedPlot?.MaxAllowedFloors ?? 6, out string valMsg);
+            UIBuilderHelper.CreateText("BlueprintInfo", side,
+                $"Blueprint: {_editorBlueprint.blueprintId}\nZone: {_editorBlueprint.targetZone} | Stories: {_editorBlueprint.floors}\nValidation: {valMsg}\nTap grid tiles to cycle: Empty -> Floor -> Wall -> Door -> Window -> Column -> Stair",
+                16, valid ? new Color(0.65f, 0.95f, 0.72f) : new Color(1f, 0.58f, 0.52f));
+
+            UIBuilderHelper.CreateButton("AddFloor", side, "Increase Floors (+1)", new Color(0.24f, 0.42f, 0.60f), () =>
+            {
+                _editorBlueprint.floors = Mathf.Min(10, _editorBlueprint.floors + 1);
+                RebuildActiveTab();
+            });
+            UIBuilderHelper.CreateButton("SubFloor", side, "Decrease Floors (-1)", new Color(0.24f, 0.42f, 0.60f), () =>
+            {
+                _editorBlueprint.floors = Mathf.Max(1, _editorBlueprint.floors - 1);
+                RebuildActiveTab();
+            });
+            UIBuilderHelper.CreateButton("PresetRes", side, "Preset: Residential Villa (2F)", new Color(0.20f, 0.48f, 0.34f), () =>
+            {
+                _editorBlueprint.GenerateStarterLayout(ZoneType.Residential, 2);
+                RebuildActiveTab();
+            });
+            UIBuilderHelper.CreateButton("PresetCom", side, "Preset: Commercial Tower (5F)", new Color(0.20f, 0.38f, 0.58f), () =>
+            {
+                _editorBlueprint.GenerateStarterLayout(ZoneType.Commercial, 5);
+                RebuildActiveTab();
+            });
+            UIBuilderHelper.CreateButton("Project3D", side, "Project 3D Preview on Selected Plot", new Color(0.15f, 0.60f, 0.72f), () =>
+            {
+                if (_land != null && _land.SelectedPlot != null)
+                {
+                    var prev = _land.SelectedPlot.GetComponent<Blueprint3DPreviewer>() ?? _land.SelectedPlot.gameObject.AddComponent<Blueprint3DPreviewer>();
+                    prev.ShowPreview(_land.SelectedPlot.transform, _editorBlueprint);
+                    SetStatusBanner("3D Blueprint updated on plot!");
+                }
+            });
+        }
+
+        private void BuildBankTab()
+        {
+            _drawerHeaderText.text = "SIX FICTIONAL BANKS — LOANS & EMI SYSTEM";
+            var left = CreateColumn("BankList", 0.01f, 0.48f);
+            var right = CreateColumn("LoanActions", 0.50f, 0.99f);
+
+            if (_banking != null)
+            {
+                foreach (var b in _banking.Banks)
+                {
+                    Color col = _selectedBankId == b.bankId ? new Color(0.20f, 0.48f, 0.68f) : new Color(0.17f, 0.21f, 0.27f);
+                    UIBuilderHelper.CreateButton($"Bank_{b.bankId}", left,
+                        $"{b.bankName} | APR {b.annualInterestRatePercent:F1}% | Min Credit {b.minCreditScore}", col, () =>
+                        {
+                            _selectedBankId = b.bankId;
+                            RebuildActiveTab();
+                        }, 15);
+                }
+
+                var selected = _banking.GetBank(_selectedBankId);
+                if (selected != null)
+                {
+                    double sampleEmi = EconomyMath.CalculateMonthlyEmi(50000, selected.annualInterestRatePercent, 24);
+                    UIBuilderHelper.CreateText("BankDetail", right,
+                        $"{selected.bankName}\nSpecialty: {selected.specialty}\nMax Loan: ${selected.maxLoanAmount:N0} | Max Tenor: {selected.maxTenorMonths} cycles\nSample $50k / 24m EMI: ${sampleEmi:N2}/cycle",
+                        16, Color.white);
+
+                    UIBuilderHelper.CreateButton("Take50k", right, "Borrow $50,000 (24 cycles)", new Color(0.16f, 0.54f, 0.30f), () =>
+                    {
+                        bool ok = _banking.TryTakeLoan(selected.bankId, 50000, Math.Min(24, selected.maxTenorMonths), out _, out string err);
+                        SetStatusBanner(ok ? $"$50,000 loan disbursed by {selected.bankName}!" : err);
+                        RebuildActiveTab();
+                    });
+                    UIBuilderHelper.CreateButton("Take120k", right, "Borrow $120,000 (36 cycles)", new Color(0.16f, 0.44f, 0.62f), () =>
+                    {
+                        bool ok = _banking.TryTakeLoan(selected.bankId, 120000, Math.Min(36, selected.maxTenorMonths), out _, out string err);
+                        SetStatusBanner(ok ? $"$120,000 loan disbursed by {selected.bankName}!" : err);
+                        RebuildActiveTab();
+                    });
+                }
+
+                foreach (var loan in _banking.ActiveLoans)
+                {
+                    if (loan.isClosed) continue;
+                    UIBuilderHelper.CreateButton($"Pay_{loan.loanId}", right,
+                        $"Pay Off {loan.bankName}: ${loan.remainingPrincipal:N0} ({loan.remainingMonths} EMIs left)",
+                        new Color(0.62f, 0.38f, 0.16f), () =>
+                        {
+                            _banking.TryPayOffLoan(loan.loanId);
+                            RebuildActiveTab();
+                        }, 15);
+                }
+            }
+        }
+
+        private void BuildMarketTab()
+        {
+            _drawerHeaderText.text = "MATERIALS MARKETPLACE (11 MATERIALS & 4 SUPPLIERS)";
+            var left = CreateColumn("Suppliers", 0.01f, 0.32f);
+            var right = CreateColumn("Catalog", 0.34f, 0.99f);
+
+            if (_market != null)
+            {
+                foreach (var sup in _market.Suppliers)
+                {
+                    Color col = _selectedSupplierId == sup.supplierId ? new Color(0.20f, 0.48f, 0.68f) : new Color(0.17f, 0.21f, 0.27f);
+                    UIBuilderHelper.CreateButton($"Sup_{sup.supplierId}", left,
+                        $"{sup.name}\nRate x{sup.priceMultiplier:F2} (-{sup.bulkDiscountPercent}% @ {sup.bulkThresholdUnits}+)", col, () =>
+                        {
+                            _selectedSupplierId = sup.supplierId;
+                            RebuildActiveTab();
+                        }, 14);
+                }
+
+                foreach (var kv in _market.Catalog)
+                {
+                    var mat = kv.Key;
+                    int owned = _market.GetQuantity(mat);
+                    double quote20 = _market.QuotePrice(mat, 20, _selectedSupplierId);
+                    UIBuilderHelper.CreateButton($"Buy_{mat}", right,
+                        $"{mat} (Stock: {owned}) — Buy 20 {kv.Value.unitName} for ${quote20:N0}",
+                        new Color(0.18f, 0.32f, 0.44f), () =>
+                        {
+                            bool ok = _market.TryBuyMaterial(mat, 20, _selectedSupplierId);
+                            SetStatusBanner(ok ? $"Purchased 20 {mat}." : "Insufficient funds.");
+                            RebuildActiveTab();
+                        }, 15);
+                }
+            }
+        }
+
+        private void BuildWorkersTab()
+        {
+            _drawerHeaderText.text = "WORKERS, PROFESSIONS, XP & AD SLOTS";
+            var left = CreateColumn("Hired", 0.01f, 0.48f);
+            var right = CreateColumn("Pool", 0.50f, 0.99f);
+
+            if (_workers != null)
+            {
+                UIBuilderHelper.CreateText("SlotsHdr", left,
+                    $"Hired Crew ({_workers.HiredWorkers.Count}/{_workers.UnlockedSlots} slots | Max {EconomyMath.MaxWorkerSlots})",
+                    16, new Color(0.95f, 0.84f, 0.35f));
+
+                foreach (var w in _workers.HiredWorkers)
+                {
+                    UIBuilderHelper.CreateButton($"Fire_{w.workerId}", left,
+                        $"{w.displayName} [{w.profession} Lv.{w.level}] Site:{w.assignedPlotId} (Click to Release)",
+                        new Color(0.22f, 0.38f, 0.28f), () =>
+                        {
+                            _workers.FireWorker(w.workerId);
+                            RebuildActiveTab();
+                        }, 14);
+                }
+
+                if (_workers.CanUnlockExtraSlot())
+                {
+                    UIBuilderHelper.CreateButton("AdSlot", left, "+1 Worker Slot (Watch Rewarded Ad)", new Color(0.76f, 0.44f, 0.12f), () =>
+                    {
+                        if (_ads != null) _ads.ShowRewardedSlotAd((_, __) => RebuildActiveTab());
+                    }, 16);
+                }
+
+                string targetPlot = _land?.SelectedPlot != null ? _land.SelectedPlot.PlotId : "PLOT-RES-01";
+                UIBuilderHelper.CreateText("PoolHdr", right, $"Available Talent (Assigns to {targetPlot})", 16, Color.white);
+                foreach (var cand in _workers.AvailablePool)
+                {
+                    UIBuilderHelper.CreateButton($"Hire_{cand.workerId}", right,
+                        $"Hire {cand.displayName} ({cand.profession} Lv.{cand.level}) - Fee ${cand.hireFee:N0}",
+                        new Color(0.18f, 0.34f, 0.52f), () =>
+                        {
+                            _workers.TryHireWorker(cand.workerId, targetPlot, out string err);
+                            SetStatusBanner(string.IsNullOrEmpty(err) ? $"Hired {cand.displayName} to {targetPlot}!" : err);
+                            RebuildActiveTab();
+                        }, 14);
+                }
+            }
+        }
+
+        private void BuildPropertyTab()
+        {
+            _drawerHeaderText.text = "PROPERTY PORTFOLIO, SALES, RENTALS & VEHICLES";
+            var left = CreateColumn("Props", 0.01f, 0.49f);
+            var right = CreateColumn("Fleet", 0.51f, 0.99f);
+
+            var sel = _land?.SelectedPlot;
+            var site = sel != null ? sel.GetComponent<ConstructionSite>() : null;
+            if (site != null)
+            {
+                UIBuilderHelper.CreateButton("SellProp", left, $"Sell Completed Property ({sel.DisplayName})", new Color(0.18f, 0.56f, 0.30f), () =>
+                {
+                    if (_properties != null)
+                    {
+                        _properties.TrySellProperty(site, out _, out string msg);
+                        SetStatusBanner(msg);
+                        RebuildActiveTab();
+                    }
+                });
+                UIBuilderHelper.CreateButton("RentProp", left, $"Lease Property for Rental Income ({sel.DisplayName})", new Color(0.16f, 0.48f, 0.66f), () =>
+                {
+                    if (_properties != null)
+                    {
+                        _properties.TryLeaseProperty(site, out _, out string msg);
+                        SetStatusBanner(msg);
+                        RebuildActiveTab();
+                    }
+                });
+            }
+
+            if (_properties != null)
+            {
+                foreach (var kv in _properties.Portfolio)
+                {
+                    var item = kv.Value;
+                    string st = item.isSold ? "SOLD" : (item.isRented ? $"RENTED (${item.monthlyRent:N0}/cycle)" : "OWNED");
+                    UIBuilderHelper.CreateText($"P_{item.plotId}", left, $"{item.buildingName}: ${item.marketValue:N0} [{st}]", 15, Color.white);
+                }
+            }
+
+            if (_vehicles != null)
+            {
+                UIBuilderHelper.CreateText("VehHdr", right, "Construction Machinery & Vehicles", 17, new Color(0.95f, 0.84f, 0.35f));
+                foreach (var v in _vehicles.Fleet)
+                {
+                    string lbl = v.IsOwned ? $"{v.DisplayName} (Owned — Walk up & Interact to Drive)" : $"Buy {v.DisplayName} (${v.PurchasePrice:N0})";
+                    UIBuilderHelper.CreateButton($"Veh_{v.DisplayName}", right, lbl,
+                        v.IsOwned ? new Color(0.22f, 0.42f, 0.30f) : new Color(0.58f, 0.38f, 0.14f), () =>
+                        {
+                            if (!v.IsOwned) _vehicles.TryPurchaseVehicle(v);
+                            RebuildActiveTab();
+                        }, 14);
+                }
+            }
+        }
+
+        private void BuildMultiplayerTab()
+        {
+            _drawerHeaderText.text = "MULTIPLAYER CONTRACTS, BIDDING & CO-OP CONSTRUCTION";
+            var col = CreateColumn("MPCol", 0.02f, 0.98f);
+            if (_multiplayer == null) return;
+
+            UIBuilderHelper.CreateButton("ToggleMP", col,
+                _multiplayer.IsInMultiplayerSession ? $"Connected to {_multiplayer.ActiveRoomName} (Click to Disconnect)" : "Join Cooperative City Session",
+                _multiplayer.IsInMultiplayerSession ? new Color(0.18f, 0.56f, 0.34f) : new Color(0.20f, 0.38f, 0.62f), () =>
+                {
+                    if (_multiplayer.IsInMultiplayerSession) _multiplayer.LeaveSession();
+                    else _multiplayer.JoinOrCreateSession("CivilCity-Global-01");
+                    RebuildActiveTab();
+                });
+
+            UIBuilderHelper.CreateButton("PostContract", col, "Post New Co-op Construction Contract ($25,000)", new Color(0.62f, 0.40f, 0.16f), () =>
+            {
+                string pid = _land?.SelectedPlot != null ? _land.SelectedPlot.PlotId : "PLOT-COM-01";
+                _multiplayer.TryPostContract(pid, $"Co-op Build on {pid}", 25000, 3, true, out _);
+                RebuildActiveTab();
+            });
+
+            foreach (var c in _multiplayer.Contracts)
+            {
+                string status = c.isCompleted ? "COMPLETED" : $"Budget ${c.rewardBudget:N0} | Top Bid: {c.winningBidderName ?? "None"}";
+                UIBuilderHelper.CreateButton($"Ctr_{c.contractId}", col, $"{c.title} ({c.zone}) — {status} [Click to Bid/Complete]",
+                    new Color(0.20f, 0.28f, 0.38f), () =>
+                    {
+                        if (string.IsNullOrEmpty(c.winningBidderId))
+                            _multiplayer.TryPlaceBid(c.contractId, c.rewardBudget * 0.92, _economy?.CompanyName ?? "Builder");
+                        else if (!c.isCompleted)
+                            _multiplayer.TryCompleteContract(c.contractId);
+                        RebuildActiveTab();
+                    }, 15);
+            }
+        }
+
+        private void BuildSettingsTab()
+        {
+            _drawerHeaderText.text = "GRAPHICS QUALITY (URP), GAME MODES & WEATHER";
+            var left = CreateColumn("Gfx", 0.01f, 0.48f);
+            var right = CreateColumn("Modes", 0.50f, 0.99f);
+
+            UIBuilderHelper.CreateText("GfxHdr", left, $"Graphics Preset: {_quality?.CurrentTier}", 17, Color.white);
+            foreach (GraphicsTier tier in Enum.GetValues(typeof(GraphicsTier)))
+            {
+                UIBuilderHelper.CreateButton($"Q_{tier}", left, $"Quality: {tier}",
+                    _quality != null && _quality.CurrentTier == tier ? new Color(0.18f, 0.58f, 0.35f) : new Color(0.22f, 0.28f, 0.36f), () =>
+                    {
+                        _quality?.ApplyTier(tier);
+                        RebuildActiveTab();
+                    });
+            }
+
+            UIBuilderHelper.CreateText("ModeHdr", right, $"Game Mode: {_economy?.ActiveMode}", 17, Color.white);
+            foreach (GameModeType mode in Enum.GetValues(typeof(GameModeType)))
+            {
+                UIBuilderHelper.CreateButton($"M_{mode}", right, $"Switch to {mode} Mode",
+                    _economy != null && _economy.ActiveMode == mode ? new Color(0.18f, 0.58f, 0.35f) : new Color(0.22f, 0.28f, 0.36f), () =>
+                    {
+                        _session?.SwitchMode(mode);
+                        RebuildActiveTab();
+                    });
+            }
+
+            UIBuilderHelper.CreateButton("CycleWeather", right, "Cycle City Weather (Clear / Overcast / Rain / Fog)", new Color(0.24f, 0.44f, 0.60f), () =>
+            {
+                if (_world != null)
+                {
+                    int next = ((int)_world.CurrentWeather + 1) % 4;
+                    _world.SetWeather((WeatherType)next);
+                    RebuildActiveTab();
+                }
+            });
+        }
+
+        private Transform CreateColumn(string name, float xMin, float xMax)
+        {
+            var panel = UIBuilderHelper.CreatePanel(name, _drawerContentRoot, new Color(0.11f, 0.14f, 0.19f, 0.7f),
+                new Vector2(xMin, 0.02f), new Vector2(xMax, 0.98f), Vector2.zero, Vector2.zero);
+            var vlg = panel.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 8;
+            vlg.padding = new RectOffset(10, 10, 10, 10);
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+            return panel;
+        }
+    }
+}

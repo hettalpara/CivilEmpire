@@ -1,0 +1,276 @@
+using CivilEmpire.Ads;
+using CivilEmpire.Architecture;
+using CivilEmpire.Banking;
+using CivilEmpire.Construction;
+using CivilEmpire.Core;
+using CivilEmpire.Economy;
+using CivilEmpire.Land;
+using CivilEmpire.Market;
+using CivilEmpire.Modes;
+using CivilEmpire.Multiplayer;
+using CivilEmpire.Network;
+using CivilEmpire.Player;
+using CivilEmpire.Property;
+using CivilEmpire.UI;
+using CivilEmpire.Vehicles;
+using CivilEmpire.Workers;
+using UnityEngine;
+
+namespace CivilEmpire.World
+{
+    /// <summary>
+    /// Ensures CivilCity has all required managers, 3-zone city geometry, 9 interactive land plots,
+    /// vehicles, player avatar, and HUD whether launched directly from Boot or CivilCity scene.
+    /// </summary>
+    public sealed class CityWorldBootstrap : MonoBehaviour
+    {
+        [Header("Optional Blender FBX Prefabs")]
+        [SerializeField] private GameObject workerAvatarPrefab;
+        [SerializeField] private GameObject excavatorPrefab;
+        [SerializeField] private GameObject concreteMixerPrefab;
+        [SerializeField] private GameObject dumpTruckPrefab;
+        [SerializeField] private GameObject towerCranePrefab;
+        [SerializeField] private GameObject cityHallPrefab;
+        [SerializeField] private GameObject bankBuildingPrefab;
+        [SerializeField] private GameObject supplyDepotPrefab;
+        [SerializeField] private GameObject streetLampPrefab;
+
+        private void Awake()
+        {
+            EnsureManagers();
+            EnsureCityEnvironment();
+        }
+
+        public void EnsureManagers()
+        {
+            EnsureSingleton<GraphicsQualityService>("GameSystems");
+            EnsureSingleton<PlayerEconomyManager>("GameSystems");
+            EnsureSingleton<CityWorldManager>("GameSystems");
+            EnsureSingleton<LandManager>("GameSystems");
+            EnsureSingleton<BankingManager>("GameSystems");
+            EnsureSingleton<MaterialsMarketManager>("GameSystems");
+            EnsureSingleton<WorkerManager>("GameSystems");
+            EnsureSingleton<PermitInspectionManager>("GameSystems");
+            EnsureSingleton<PropertyPortfolioManager>("GameSystems");
+            EnsureSingleton<VehicleFleetManager>("GameSystems");
+            EnsureSingleton<BackendApiClient>("GameSystems");
+            EnsureSingleton<MultiplayerManager>("GameSystems");
+            EnsureSingleton<RewardedAdsService>("GameSystems");
+            EnsureSingleton<GameSessionCoordinator>("GameSystems");
+            EnsureSingleton<CivilEmpireHUD>("GameUI");
+        }
+
+        public void EnsureCityEnvironment()
+        {
+            if (GameObject.Find("CityTerrainRoot") == null)
+            {
+                BuildRoadsAndGround();
+                BuildDistrictPlots();
+                BuildLandmarks();
+                BuildVehicles();
+            }
+
+            PlayerController player = FindAnyObjectByType<PlayerController>();
+            if (player == null)
+            {
+                player = SpawnPlayer();
+            }
+
+            CameraRigController rig = FindAnyObjectByType<CameraRigController>();
+            if (rig == null)
+            {
+                var cam = Camera.main;
+                if (cam == null)
+                {
+                    var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
+                    camGo.tag = "MainCamera";
+                    cam = camGo.GetComponent<Camera>();
+                }
+                var rigGo = new GameObject("CameraRig");
+                rig = rigGo.AddComponent<CameraRigController>();
+                rig.BindTarget(player.transform, cam);
+            }
+            else
+            {
+                rig.BindTarget(player.transform, Camera.main);
+            }
+
+            var landMgr = FindAnyObjectByType<LandManager>();
+            if (landMgr != null) landMgr.RefreshScenePlots();
+            var fleetMgr = FindAnyObjectByType<VehicleFleetManager>();
+            if (fleetMgr != null) fleetMgr.RefreshSceneFleet();
+        }
+
+        private void BuildRoadsAndGround()
+        {
+            var root = new GameObject("CityTerrainRoot");
+
+            // Main city base
+            CreateBox("CityGround", root.transform, new Vector3(0, -0.25f, 0), new Vector3(260, 0.5f, 260), new Color(0.24f, 0.34f, 0.22f));
+            // Paved avenue crossroad
+            CreateBox("MainAvenueNS", root.transform, new Vector3(0, 0.01f, 0), new Vector3(14, 0.04f, 240), new Color(0.16f, 0.17f, 0.19f));
+            CreateBox("MainAvenueEW", root.transform, new Vector3(0, 0.012f, 0), new Vector3(240, 0.04f, 14), new Color(0.16f, 0.17f, 0.19f));
+            // Center dashed stripe
+            CreateBox("LaneStripeEW", root.transform, new Vector3(0, 0.035f, 0), new Vector3(230, 0.01f, 0.35f), new Color(0.92f, 0.78f, 0.18f));
+            CreateBox("LaneStripeNS", root.transform, new Vector3(0, 0.035f, 0), new Vector3(0.35f, 0.01f, 230), new Color(0.92f, 0.78f, 0.18f));
+
+            // Street lamps along main boulevard
+            for (int i = -80; i <= 80; i += 40)
+            {
+                if (Mathf.Abs(i) < 15) continue;
+                SpawnVisualOrBox(streetLampPrefab, "StreetLamp", root.transform, new Vector3(i, 0, 8.5f), Vector3.zero, new Vector3(0.25f, 5f, 0.25f), Color.gray);
+                SpawnVisualOrBox(streetLampPrefab, "StreetLamp", root.transform, new Vector3(-8.5f, 0, i), new Vector3(0, 90, 0), new Vector3(0.25f, 5f, 0.25f), Color.gray);
+            }
+        }
+
+        private void BuildDistrictPlots()
+        {
+            var plotsRoot = new GameObject("CityPlotsRoot");
+            // 3 Residential Plots (West-North)
+            CreatePlot(plotsRoot.transform, "PLOT-RES-01", "Oakwood Lot 01", ZoneType.Residential, new Vector3(-34, 0, 26), 3, 42000);
+            CreatePlot(plotsRoot.transform, "PLOT-RES-02", "Oakwood Lot 02", ZoneType.Residential, new Vector3(-64, 0, 26), 4, 48000);
+            CreatePlot(plotsRoot.transform, "PLOT-RES-03", "Oakwood Villa Lot", ZoneType.Residential, new Vector3(-34, 0, 58), 4, 54000);
+
+            // 3 Commercial Plots (East-North)
+            CreatePlot(plotsRoot.transform, "PLOT-COM-01", "Metro Plaza 01", ZoneType.Commercial, new Vector3(34, 0, 26), 8, 86000);
+            CreatePlot(plotsRoot.transform, "PLOT-COM-02", "Metro Tower Site", ZoneType.Commercial, new Vector3(64, 0, 26), 10, 115000);
+            CreatePlot(plotsRoot.transform, "PLOT-COM-03", "Harbor Retail Lot", ZoneType.Commercial, new Vector3(34, 0, 58), 6, 78000);
+
+            // 3 Industrial Plots (South)
+            CreatePlot(plotsRoot.transform, "PLOT-IND-01", "Ironworks Yard 01", ZoneType.Industrial, new Vector3(-34, 0, -32), 3, 62000);
+            CreatePlot(plotsRoot.transform, "PLOT-IND-02", "Logistics Hub 02", ZoneType.Industrial, new Vector3(34, 0, -32), 3, 68000);
+            CreatePlot(plotsRoot.transform, "PLOT-IND-03", "Foundry Depot 03", ZoneType.Industrial, new Vector3(64, 0, -32), 3, 74000);
+        }
+
+        private void CreatePlot(Transform parent, string id, string title, ZoneType zone, Vector3 pos, int maxFloors, double price)
+        {
+            var go = new GameObject(id);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+
+            var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pad.name = "PlotPad";
+            pad.transform.SetParent(go.transform, false);
+            pad.transform.localPosition = new Vector3(0, 0.04f, 0);
+            pad.transform.localScale = new Vector3(22f, 0.08f, 22f);
+
+            var trigger = go.AddComponent<BoxCollider>();
+            trigger.isTrigger = true;
+            trigger.center = new Vector3(0, 1.5f, 0);
+            trigger.size = new Vector3(22f, 3f, 22f);
+
+            var plot = go.AddComponent<LandPlot>();
+            plot.Configure(id, title, zone, new Vector2(22, 22), maxFloors, price, pad.GetComponent<Renderer>());
+            go.AddComponent<ConstructionSite>();
+            go.AddComponent<Blueprint3DPreviewer>();
+        }
+
+        private void BuildLandmarks()
+        {
+            var root = new GameObject("CityLandmarks");
+            SpawnVisualOrBox(cityHallPrefab, "CityHall_Permits", root.transform, new Vector3(0, 0, 88), new Vector3(0, 180, 0), new Vector3(16, 10, 12), new Color(0.84f, 0.83f, 0.80f));
+            SpawnVisualOrBox(bankBuildingPrefab, "ApexBank_HQ", root.transform, new Vector3(20, 0, -16), Vector3.zero, new Vector3(14, 12, 10), new Color(0.25f, 0.42f, 0.58f));
+            SpawnVisualOrBox(supplyDepotPrefab, "MaterialsSupplyDepot", root.transform, new Vector3(-20, 0, -16), Vector3.zero, new Vector3(16, 6, 12), new Color(0.75f, 0.42f, 0.16f));
+        }
+
+        private void BuildVehicles()
+        {
+            var root = new GameObject("VehiclesRoot");
+            SpawnVehicle(excavatorPrefab, VehicleType.Excavator, "CAT-320 Excavator", 38000, true, root.transform, new Vector3(-14, 0, 12), new Color(0.92f, 0.68f, 0.05f));
+            SpawnVehicle(concreteMixerPrefab, VehicleType.ConcreteMixer, "Titan 6x4 Concrete Mixer", 44000, false, root.transform, new Vector3(14, 0, 12), new Color(0.90f, 0.36f, 0.06f));
+            SpawnVehicle(dumpTruckPrefab, VehicleType.DumpTruck, "HaulMaster Dump Truck", 34000, false, root.transform, new Vector3(-14, 0, -10), new Color(0.86f, 0.62f, 0.08f));
+            SpawnVehicle(towerCranePrefab, VehicleType.TowerCrane, "Liebherr SkyCrane 180", 82000, false, root.transform, new Vector3(52, 0, 12), new Color(0.94f, 0.72f, 0.06f));
+        }
+
+        private void SpawnVehicle(GameObject prefab, VehicleType type, string title, double price, bool owned, Transform parent, Vector3 pos, Color fallbackColor)
+        {
+            GameObject go;
+            if (prefab != null)
+            {
+                go = new GameObject(title);
+                go.transform.SetParent(parent, false);
+                go.transform.position = pos;
+                var model = Instantiate(prefab, go.transform);
+                model.name = "Model";
+            }
+            else
+            {
+                go = CreateBox(title, parent, pos + Vector3.up * 1.1f, new Vector3(2.4f, 2.2f, 4.8f), fallbackColor);
+            }
+
+            go.name = title;
+            if (go.GetComponentInChildren<Collider>() == null)
+            {
+                var box = go.AddComponent<BoxCollider>();
+                box.center = new Vector3(0, 1.2f, 0);
+                box.size = new Vector3(2.6f, 2.4f, 5.2f);
+            }
+            var veh = go.AddComponent<ConstructionVehicle>();
+            veh.Configure(type, title, price, owned);
+        }
+
+        private PlayerController SpawnPlayer()
+        {
+            var go = new GameObject("PlayerAvatar");
+            go.transform.position = new Vector3(0, 0.1f, 8f);
+            var cc = go.AddComponent<CharacterController>();
+            cc.center = new Vector3(0, 0.95f, 0);
+            cc.height = 1.85f;
+            cc.radius = 0.36f;
+
+            if (workerAvatarPrefab != null)
+            {
+                var visual = Instantiate(workerAvatarPrefab, go.transform);
+                visual.name = "Visual";
+            }
+            else
+            {
+                var cap = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                cap.name = "Visual";
+                Destroy(cap.GetComponent<Collider>());
+                cap.transform.SetParent(go.transform, false);
+                cap.transform.localPosition = new Vector3(0, 0.95f, 0);
+            }
+
+            return go.AddComponent<PlayerController>();
+        }
+
+        private static GameObject SpawnVisualOrBox(GameObject prefab, string name, Transform parent, Vector3 pos, Vector3 euler, Vector3 fallbackScale, Color fallbackColor)
+        {
+            if (prefab != null)
+            {
+                var holder = new GameObject(name);
+                holder.transform.SetParent(parent, false);
+                holder.transform.SetPositionAndRotation(pos, Quaternion.Euler(euler));
+                var inst = Instantiate(prefab, holder.transform);
+                inst.name = "Model";
+                return holder;
+            }
+            return CreateBox(name, parent, pos + Vector3.up * (fallbackScale.y * 0.5f), fallbackScale, fallbackColor);
+        }
+
+        private static GameObject CreateBox(string name, Transform parent, Vector3 pos, Vector3 scale, Color color)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            var r = go.GetComponent<Renderer>();
+            if (r != null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                r.sharedMaterial = new Material(sh) { color = color };
+            }
+            return go;
+        }
+
+        private static T EnsureSingleton<T>(string hostName) where T : Component
+        {
+            T existing = FindAnyObjectByType<T>();
+            if (existing != null) return existing;
+            GameObject host = GameObject.Find(hostName) ?? new GameObject(hostName);
+            return host.AddComponent<T>();
+        }
+    }
+}

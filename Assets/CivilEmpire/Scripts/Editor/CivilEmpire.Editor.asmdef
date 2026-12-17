@@ -1,0 +1,19 @@
+{
+  "name": "CivilEmpire.Editor",
+  "rootNamespace": "CivilEmpire.Editor",
+  "references": [
+    "CivilEmpire.Core",
+    "CivilEmpire.Gameplay"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
