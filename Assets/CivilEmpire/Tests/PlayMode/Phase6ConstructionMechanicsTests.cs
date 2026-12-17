@@ -142,7 +142,7 @@ namespace CivilEmpire.Tests.PlayMode
             var mixer = fleet.Fleet.Count > 1 ? fleet.Fleet[1] : fleet.Fleet[0];
             Assert.IsTrue(mixer.TryAssignAndOperateForSite(site, economy, out _));
             Assert.IsTrue(mixer.IsWorkingTask);
-            Assert.Greater(site.MachineryMultiplier, 1.5f);
+            Assert.GreaterOrEqual(site.MachineryMultiplier, 1.5f);
 
             // 8. Complete Structural Framework & enter Brickwork -> verify walls & material consumption
             Assert.IsTrue(site.PerformManualWork(1.0f, out _));

@@ -61,6 +61,7 @@ namespace CivilEmpire.Construction
             if (workers != null)
             {
                 data.workerAssignments = workers.ExportAssignments();
+                workers.SaveWorkerState($"{target}_workers");
             }
 
             var fleet = FindAnyObjectByType<VehicleFleetManager>();
@@ -105,9 +106,13 @@ namespace CivilEmpire.Construction
             }
 
             var workers = FindAnyObjectByType<WorkerManager>();
-            if (workers != null && data.workerAssignments.Count > 0)
+            if (workers != null)
             {
-                workers.RestoreAssignments(data.workerAssignments);
+                workers.LoadWorkerState($"{target}_workers");
+                if (data.workerAssignments.Count > 0)
+                {
+                    workers.RestoreAssignments(data.workerAssignments);
+                }
             }
 
             var fleet = FindAnyObjectByType<VehicleFleetManager>();

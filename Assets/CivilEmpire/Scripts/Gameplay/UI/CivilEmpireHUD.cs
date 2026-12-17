@@ -81,6 +81,7 @@ namespace CivilEmpire.UI
         private LandMarketplacePanel _marketplacePanel;
         private ArchitectureEditorStudio _archStudio;
         private ConstructionDashboardPanel _constructionDashboard;
+        private WorkerMarketplaceDashboard _workerDashboard;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
@@ -137,6 +138,11 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<ContractsUpdatedEvent>(OnContractsUpdated);
             EventBus.Unsubscribe<PropertiesUpdatedEvent>(OnPropertiesUpdated);
             EventBus.Unsubscribe<RewardedAdResultEvent>(OnRewardedAdResult);
+        }
+
+        private void OnDestroy()
+        {
+            _workerDashboard?.Cleanup();
         }
 
         private void OnEconomyChanged(EconomyChangedEvent _) => RefreshTopBar();
@@ -374,6 +380,14 @@ namespace CivilEmpire.UI
                 _archStudio,
                 () => _editorBlueprint,
                 () => _approvedDesign,
+                SetStatusBanner,
+                RebuildActiveTab);
+
+            _workerDashboard = new WorkerMarketplaceDashboard(
+                _workers,
+                _land,
+                _economy,
+                _ads,
                 SetStatusBanner,
                 RebuildActiveTab);
 
@@ -907,49 +921,12 @@ namespace CivilEmpire.UI
 
         private void BuildWorkersTab()
         {
-            _drawerHeaderText.text = "WORKERS, PROFESSIONS, XP & AD SLOTS";
-            var left = CreateColumn("Hired", 0.01f, 0.48f);
-            var right = CreateColumn("Pool", 0.50f, 0.99f);
-
-            if (_workers != null)
+            if (_workerDashboard != null)
             {
-                UIBuilderHelper.CreateText("SlotsHdr", left,
-                    $"Hired Crew ({_workers.HiredWorkers.Count}/{_workers.UnlockedSlots} slots | Max {EconomyMath.MaxWorkerSlots})",
-                    16, new Color(0.95f, 0.84f, 0.35f));
-
-                foreach (var w in _workers.HiredWorkers)
-                {
-                    UIBuilderHelper.CreateButton($"Fire_{w.workerId}", left,
-                        $"{w.displayName} [{w.profession} Lv.{w.level}] Site:{w.assignedPlotId} (Click to Release)",
-                        new Color(0.22f, 0.38f, 0.28f), () =>
-                        {
-                            _workers.FireWorker(w.workerId);
-                            RebuildActiveTab();
-                        }, 14);
-                }
-
-                if (_workers.CanUnlockExtraSlot())
-                {
-                    UIBuilderHelper.CreateButton("AdSlot", left, "+1 Worker Slot (Watch Rewarded Ad)", new Color(0.76f, 0.44f, 0.12f), () =>
-                    {
-                        if (_ads != null) _ads.ShowRewardedSlotAd((_, __) => RebuildActiveTab());
-                    }, 16);
-                }
-
-                string targetPlot = _land?.SelectedPlot != null ? _land.SelectedPlot.PlotId : "PLOT-RES-01";
-                UIBuilderHelper.CreateText("PoolHdr", right, $"Available Talent (Assigns to {targetPlot})", 16, Color.white);
-                foreach (var cand in _workers.AvailablePool)
-                {
-                    UIBuilderHelper.CreateButton($"Hire_{cand.workerId}", right,
-                        $"Hire {cand.displayName} ({cand.profession} Lv.{cand.level}) - Fee ${cand.hireFee:N0}",
-                        new Color(0.18f, 0.34f, 0.52f), () =>
-                        {
-                            _workers.TryHireWorker(cand.workerId, targetPlot, out string err);
-                            SetStatusBanner(string.IsNullOrEmpty(err) ? $"Hired {cand.displayName} to {targetPlot}!" : err);
-                            RebuildActiveTab();
-                        }, 14);
-                }
+                _workerDashboard.BuildDashboard(_drawerContentRoot, _drawerHeaderText);
+                return;
             }
+            _drawerHeaderText.text = "LABOUR MARKETPLACE & WORKER MANAGEMENT DASHBOARD";
         }
 
         private void BuildPropertyTab()

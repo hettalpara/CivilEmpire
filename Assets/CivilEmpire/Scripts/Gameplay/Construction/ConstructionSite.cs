@@ -567,7 +567,7 @@ namespace CivilEmpire.Construction
         private void CompleteCurrentStage()
         {
             _completedStages[(int)CurrentLifecycleStage] = true;
-            if (workers != null) workers.AwardSiteWorkersXp(_plot.PlotId, 35);
+            if (workers != null) workers.AwardSiteWorkersXp(_plot.PlotId, 35, CurrentLifecycleStage.ToString());
             if (economy != null) economy.AddPlayerXp(60);
 
             if (CurrentLifecycleStage == ConstructionLifecycleStage.InspectionAndCompletion)
@@ -589,6 +589,7 @@ namespace CivilEmpire.Construction
                     double val = EconomyMath.CalculatePropertyMarketValue(_plot.LandPrice, MaterialCostSpent, floors, _plot.Zone, quality);
                     economy.RegisterCompletedBuilding(val);
                 }
+                if (workers != null) workers.OnProjectCompletedOnPlot(_plot.PlotId);
                 EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, 1f, true));
                 return;
             }

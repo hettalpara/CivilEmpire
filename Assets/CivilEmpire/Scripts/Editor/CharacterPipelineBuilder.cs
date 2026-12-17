@@ -16,8 +16,30 @@ namespace CivilEmpire.Editor
         public const string EngineerFbxPath = "Assets/CivilEmpire/Models/Characters/ConstructionEngineer.fbx";
         public const string WorkerFbxPath = "Assets/CivilEmpire/Models/Characters/ConstructionWorker.fbx";
         public const string ControllerPath = "Assets/CivilEmpire/Animations/CivilEmpireCharacter.controller";
+        public const string WorkerAiControllerPath = "Assets/CivilEmpire/Animations/CivilEmpireWorkerAI.controller";
         public const string CharPrefabDir = "Assets/CivilEmpire/Prefabs/Characters";
+        public const string WorkersPrefabDir = "Assets/CivilEmpire/Prefabs/Workers";
         public const string Phase1PlayerPrefabPath = "Assets/CivilEmpire/Prefabs/Phase1/EngineerPlayer.prefab";
+
+        private static readonly string[] Phase7ProfessionIds =
+        {
+            "Worker_CivilEngineer",
+            "Worker_SiteSupervisor",
+            "Worker_Mason",
+            "Worker_Carpenter",
+            "Worker_Electrician",
+            "Worker_Plumber"
+        };
+
+        private static readonly string[] Phase7ToolIds =
+        {
+            "Tool_Hammer",
+            "Tool_Trowel",
+            "Tool_Wrench",
+            "Tool_WireTester",
+            "Tool_PaintRoller",
+            "Tool_Clipboard"
+        };
 
         [MenuItem("CivilEmpire/Phase 3/Build Humanoid Characters, Animator & Prefabs")]
         public static void BuildAllCharacterAssets()
@@ -51,9 +73,66 @@ namespace CivilEmpire.Editor
             // Build standalone Worker prefab for city/NPC/player switching
             BuildVisualPrefab("PFB_ConstructionWorker", wrkModel, controller);
 
+            BuildPhase7WorkerPrefabsAndTools();
+
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log($"[CharacterPipelineBuilder] Built AnimatorController + Humanoid Engineer & Worker prefabs ({playableEng.name}).");
+        }
+
+        [MenuItem("CivilEmpire/Phase 7/Build Profession Worker Prefabs, Animator & Tools")]
+        public static void BuildPhase7WorkerPrefabsAndTools()
+        {
+            EnsureDir("Assets/CivilEmpire/Animations");
+            EnsureDir(WorkersPrefabDir);
+            EnsureDir("Assets/CivilEmpire/Resources/Workers");
+            EnsureDir("Assets/CivilEmpire/Resources/Tools");
+
+            foreach (string id in Phase7ProfessionIds)
+            {
+                ConfigureHumanoidFbx($"Assets/CivilEmpire/Models/Characters/{id}.fbx");
+            }
+
+            string refFbx = $"Assets/CivilEmpire/Models/Characters/{Phase7ProfessionIds[0]}.fbx";
+            var workerAiCtrl = BuildWorkerAiAnimatorController(refFbx, WorkerAiControllerPath);
+
+            foreach (string id in Phase7ProfessionIds)
+            {
+                string fbxPath = $"Assets/CivilEmpire/Models/Characters/{id}.fbx";
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (model == null) continue;
+
+                var root = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                root.name = $"PFB_{id}";
+                var anim = root.GetComponent<Animator>() ?? root.AddComponent<Animator>();
+                anim.runtimeAnimatorController = workerAiCtrl;
+                anim.applyRootMotion = false;
+
+                string prefabPath = $"{WorkersPrefabDir}/PFB_{id}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                string resPath = $"Assets/CivilEmpire/Resources/Workers/PFB_{id}.prefab";
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(resPath) != null)
+                    AssetDatabase.DeleteAsset(resPath);
+                AssetDatabase.CopyAsset(prefabPath, resPath);
+                Object.DestroyImmediate(root);
+            }
+
+            foreach (string toolId in Phase7ToolIds)
+            {
+                string fbxPath = $"Assets/CivilEmpire/Models/Tools/{toolId}.fbx";
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (model == null) continue;
+
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                go.name = $"PFB_{toolId}";
+                string resPath = $"Assets/CivilEmpire/Resources/Tools/PFB_{toolId}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(go, resPath);
+                Object.DestroyImmediate(go);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[CharacterPipelineBuilder] Built Phase 7 profession Worker AI controller, 6 Humanoid prefabs & 6 Tool prefabs.");
         }
 
         public static void ConfigureHumanoidFbx(string fbxPath)
@@ -72,7 +151,7 @@ namespace CivilEmpire.Editor
             for (int i = 0; i < clips.Length; i++)
             {
                 string n = clips[i].name;
-                bool loop = n == "Idle" || n == "Walk" || n == "Run" || n == "Turn";
+                bool loop = n.EndsWith("Idle") || n.EndsWith("Walk") || n.EndsWith("Run") || n.EndsWith("Turn") || n.EndsWith("WorkHammer") || n.EndsWith("WorkInspect");
                 clips[i].loopTime = loop;
                 clips[i].loopPose = loop;
                 clips[i].lockRootRotation = true;
@@ -244,12 +323,99 @@ namespace CivilEmpire.Editor
             return prefab;
         }
 
+        private static AnimatorController BuildWorkerAiAnimatorController(string clipSourceFbx, string outPath)
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<AnimatorController>(outPath);
+            if (existing != null) AssetDatabase.DeleteAsset(outPath);
+
+            var ctrl = AnimatorController.CreateAnimatorControllerAtPath(outPath);
+            ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            ctrl.AddParameter("SpeedNorm", AnimatorControllerParameterType.Float);
+            ctrl.AddParameter(new AnimatorControllerParameter
+            {
+                name = "IsGrounded",
+                type = AnimatorControllerParameterType.Bool,
+                defaultBool = true
+            });
+            ctrl.AddParameter("IsWorking", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("WorkVariant", AnimatorControllerParameterType.Int);
+
+            AnimationClip idleClip = FindClipBySuffix(clipSourceFbx, "Idle");
+            AnimationClip walkClip = FindClipBySuffix(clipSourceFbx, "Walk");
+            AnimationClip runClip = FindClipBySuffix(clipSourceFbx, "Run");
+            AnimationClip hammerClip = FindClipBySuffix(clipSourceFbx, "WorkHammer");
+            AnimationClip inspectClip = FindClipBySuffix(clipSourceFbx, "WorkInspect");
+
+            var sm = ctrl.layers[0].stateMachine;
+            var locoTree = new BlendTree
+            {
+                name = "WorkerLocomotionTree",
+                blendType = BlendTreeType.Simple1D,
+                blendParameter = "SpeedNorm",
+                useAutomaticThresholds = false
+            };
+            AssetDatabase.AddObjectToAsset(locoTree, ctrl);
+            var locoState = sm.AddState("Locomotion");
+            locoState.motion = locoTree;
+            if (idleClip != null) locoTree.AddChild(idleClip, 0.0f);
+            if (walkClip != null) locoTree.AddChild(walkClip, 0.50f);
+            if (runClip != null) locoTree.AddChild(runClip, 1.0f);
+            sm.defaultState = locoState;
+
+            var hammerState = sm.AddState("WorkHammer");
+            hammerState.motion = hammerClip != null ? hammerClip : idleClip;
+
+            var inspectState = sm.AddState("WorkInspect");
+            inspectState.motion = inspectClip != null ? inspectClip : idleClip;
+
+            var toHammer = locoState.AddTransition(hammerState);
+            toHammer.hasExitTime = false;
+            toHammer.duration = 0.14f;
+            toHammer.AddCondition(AnimatorConditionMode.If, 0f, "IsWorking");
+            toHammer.AddCondition(AnimatorConditionMode.Equals, 0f, "WorkVariant");
+
+            var toInspect = locoState.AddTransition(inspectState);
+            toInspect.hasExitTime = false;
+            toInspect.duration = 0.14f;
+            toInspect.AddCondition(AnimatorConditionMode.If, 0f, "IsWorking");
+            toInspect.AddCondition(AnimatorConditionMode.Equals, 1f, "WorkVariant");
+
+            var fromHammer = hammerState.AddTransition(locoState);
+            fromHammer.hasExitTime = false;
+            fromHammer.duration = 0.14f;
+            fromHammer.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsWorking");
+
+            var fromInspect = inspectState.AddTransition(locoState);
+            fromInspect.hasExitTime = false;
+            fromInspect.duration = 0.14f;
+            fromInspect.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsWorking");
+
+            EditorUtility.SetDirty(ctrl);
+            AssetDatabase.SaveAssets();
+            return ctrl;
+        }
+
         private static AnimationClip FindClip(string fbxPath, string clipName)
         {
             var assets = AssetDatabase.LoadAllAssetsAtPath(fbxPath);
             for (int i = 0; i < assets.Length; i++)
             {
                 if (assets[i] is AnimationClip clip && clip.name == clipName)
+                {
+                    return clip;
+                }
+            }
+            return null;
+        }
+
+        private static AnimationClip FindClipBySuffix(string fbxPath, string suffix)
+        {
+            var exact = FindClip(fbxPath, suffix);
+            if (exact != null) return exact;
+            var assets = AssetDatabase.LoadAllAssetsAtPath(fbxPath);
+            for (int i = 0; i < assets.Length; i++)
+            {
+                if (assets[i] is AnimationClip clip && !clip.name.StartsWith("__preview__") && clip.name.EndsWith(suffix))
                 {
                     return clip;
                 }

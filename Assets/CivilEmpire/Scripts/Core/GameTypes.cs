@@ -96,7 +96,33 @@ namespace CivilEmpire.Core
         Plumber = 4,
         Electrician = 5,
         Painter = 6,
-        SiteSupervisor = 7
+        SiteSupervisor = 7,
+        CivilEngineer = 8,
+        GeneralLabourer = 9
+    }
+
+    public enum WorkerEmploymentStatus
+    {
+        Available = 0,
+        HiredIdle = 1,
+        Assigned = 2,
+        PausedOnSite = 3,
+        Dismissed = 4
+    }
+
+    public enum WorkerContractType
+    {
+        Daily = 0,
+        Weekly = 1,
+        ProjectBased = 2
+    }
+
+    public enum WorkerContractStatus
+    {
+        Active = 0,
+        Completed = 1,
+        Terminated = 2,
+        Expired = 3
     }
 
     public enum VehicleType
