@@ -210,7 +210,10 @@ export class GameController {
   ) {
     const playerId = await this.extractPlayerId(req);
     const summary = this.mpSessions.joinRoom(roomId, playerId, body?.joinCode);
-    this.gateway.broadcastRoomPresence(roomId, this.mpSessions.getRoomPresence(roomId));
+    const members = this.mpSessions.getRoomPresence(roomId);
+    const selfMember = this.mpSessions.getMemberInRoom(roomId, playerId);
+    if (selfMember) this.gateway.broadcastPlayerJoined(roomId, selfMember);
+    this.gateway.broadcastRoomPresence(roomId, members);
     return summary;
   }
 
@@ -221,12 +224,69 @@ export class GameController {
   ) {
     const playerId = await this.extractPlayerId(req);
     const res = this.mpSessions.leaveRoom(roomId, playerId);
+    this.gateway.broadcastPlayerLeft(roomId, playerId);
     if (!res.roomClosed) {
       try {
         this.gateway.broadcastRoomPresence(roomId, this.mpSessions.getRoomPresence(roomId));
       } catch {
         // Room already closed
       }
+    }
+    return res;
+  }
+
+  @Get('multiplayer/sessions/:roomId/avatars')
+  async getRoomAvatars(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.mpSessions.getRoomPresence(roomId);
+  }
+
+  @Post('multiplayer/sessions/:roomId/sync')
+  async syncTransformRest(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('roomId') roomId: string,
+    @Body()
+    body: {
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      speed?: number;
+      grounded?: boolean;
+      animState?: string;
+      role?: string;
+      seqTick?: number;
+    },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const res = this.mpSessions.updateMemberTransform(roomId, playerId, body);
+    if (res.accepted && res.state) {
+      this.gateway.server?.to(roomId).emit('remote_transform', {
+        roomId,
+        playerId,
+        displayName: res.state.displayName,
+        profession: res.state.profession,
+        role: res.state.role,
+        level: res.state.level,
+        x: res.state.x,
+        y: res.state.y,
+        z: res.state.z,
+        rotY: res.state.rotY,
+        vx: res.state.vx,
+        vy: res.state.vy,
+        vz: res.state.vz,
+        speed: res.state.speed,
+        grounded: res.state.grounded,
+        animState: res.state.animState,
+        seqTick: res.state.seqTick,
+        serverTs: Date.now(),
+      });
     }
     return res;
   }

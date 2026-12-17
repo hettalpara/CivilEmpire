@@ -124,11 +124,14 @@ namespace CivilEmpire.UI
             var statusBar = UIBuilderHelper.CreatePanel("MultiStatusStrip", contentRoot, new Color(0.12f, 0.17f, 0.24f, 0.96f),
                 new Vector2(0.01f, 0.81f), new Vector2(0.99f, 0.88f), Vector2.zero, Vector2.zero);
             string authTxt = _auth != null && _auth.IsAuthenticated ? $"Signed In: {_auth.CurrentProfile.displayName} ({_auth.ActiveAuthMethod})" : "Signed Out / Offline";
-            string modeTag = _mp.IsSimulatedSession ? "SIMULATED" : "LIVE TRANSPORT";
-            string roomTxt = _mp.ActiveRoom != null ? $"Room: {_mp.ActiveRoom.roomName} ({_mp.RoomMembers.Count}/{_mp.ActiveRoom.maxPlayers})" : "No Active Room";
+            string modeTag = _mp.IsSimulatedSession ? "SIMULATED" : (_mp.IsRealTimeSocketActive ? "WS+REST LIVE" : "REST ONLY");
+            string roomTxt = _mp.ActiveRoom != null ? $"Room: {_mp.ActiveRoom.roomName} [{_mp.ActiveRoom.roomId}] ({_mp.RoomMembers.Count}/{_mp.ActiveRoom.maxPlayers})" : "No Active Room";
+            string pingTxt = _mp.ConnectionPhase == NetworkConnectionPhase.Reconnecting
+                ? "<color=#FBBF24>RECONNECTING...</color>"
+                : $"Ping: {_mp.Telemetry.lastPingMs}ms";
             UIBuilderHelper.CreateText("StatusInfo", statusBar,
-                $"Provider: <b>{_mp.ActiveProvider.ProviderDisplayName}</b> [{modeTag}]  |  Phase: <b>{_mp.ConnectionPhase}</b>  |  {authTxt}  |  {roomTxt}",
-                13, new Color(0.86f, 0.94f, 1f), TextAnchor.MiddleLeft);
+                $"Provider: <b>{_mp.ActiveProvider.ProviderDisplayName}</b> [{modeTag}]  |  Phase: <b>{_mp.ConnectionPhase}</b>  |  {pingTxt}  |  {authTxt}  |  {roomTxt}",
+                12, new Color(0.86f, 0.94f, 1f), TextAnchor.MiddleLeft);
 
             var body = UIBuilderHelper.CreatePanel("MultiBody", contentRoot, new Color(0.09f, 0.12f, 0.17f, 0.65f),
                 new Vector2(0.01f, 0.015f), new Vector2(0.99f, 0.795f), Vector2.zero, Vector2.zero);
@@ -476,6 +479,18 @@ namespace CivilEmpire.UI
                         _rebuildParent?.Invoke();
                     });
                 }
+            });
+
+            var syncCtrl = UnityEngine.Object.FindAnyObjectByType<NetworkPlayerSyncController>();
+            int hz = syncCtrl != null ? syncCtrl.SyncRateHz : 15;
+            AddBtn(right, $"Movement Sync Rate: {hz} Hz (Tap 10 / 15 / 20 Hz)", new Color(0.24f, 0.34f, 0.48f), () =>
+            {
+                if (syncCtrl != null)
+                {
+                    syncCtrl.SyncRateHz = hz == 10 ? 15 : (hz == 15 ? 20 : 10);
+                    _setBanner?.Invoke($"Multiplayer transform sync rate set to {syncCtrl.SyncRateHz} Hz.");
+                }
+                _rebuildParent?.Invoke();
             });
 
             AddBtn(right, $"Auto-Reconnect Backoff: {(_mp.AutoReconnectEnabled ? "Enabled" : "Disabled")}", new Color(0.24f, 0.34f, 0.48f), () =>

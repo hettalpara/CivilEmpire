@@ -41,11 +41,25 @@ export interface SessionMemberPresence {
   username: string;
   displayName: string;
   profession: string;
+  role: string;
+  level: number;
   isHost: boolean;
   connectionState: 'Connected' | 'Reconnecting' | 'Disconnected';
   pingMs: number;
   joinedUtc: string;
   lastHeartbeatUtc: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  speed: number;
+  grounded: boolean;
+  animState: string;
+  seqTick: number;
+  lastSyncAtMs: number;
 }
 
 export interface MultiplayerRoomRecord {
@@ -402,16 +416,36 @@ export class MultiplayerSessionService {
     }
 
     const now = new Date().toISOString();
+    const spawnSlot = room.members.size;
+    const spawnAngle = (spawnSlot % 8) * (Math.PI / 4);
+    const spawnRadius = existingMember ? 0 : 2.5 + (spawnSlot % 4) * 1.4;
+    const spawnX = existingMember ? existingMember.x : Number((Math.cos(spawnAngle) * spawnRadius).toFixed(2));
+    const spawnZ = existingMember ? existingMember.z : Number((-2 + Math.sin(spawnAngle) * spawnRadius).toFixed(2));
+
     room.members.set(playerId, {
       playerId,
       username: prof.username,
       displayName: prof.displayName,
       profession: prof.primaryProfession,
+      role: 'OwnerEngineer',
+      level: prof.level,
       isHost: room.hostPlayerId === playerId,
       connectionState: 'Connected',
       pingMs: existingMember ? existingMember.pingMs : 35,
       joinedUtc: existingMember ? existingMember.joinedUtc : now,
       lastHeartbeatUtc: now,
+      x: spawnX,
+      y: existingMember ? existingMember.y : 0.25,
+      z: spawnZ,
+      rotY: existingMember ? existingMember.rotY : 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      speed: 0,
+      grounded: true,
+      animState: 'Idle',
+      seqTick: existingMember ? existingMember.seqTick : 0,
+      lastSyncAtMs: Date.now(),
     });
     room.state = 'Active';
 
@@ -526,6 +560,84 @@ export class MultiplayerSessionService {
   isPlayerInRoom(roomId: string, playerId: string): boolean {
     const room = this.rooms.get(roomId);
     return Boolean(room && room.members.has(playerId));
+  }
+
+  getMemberInRoom(roomId: string, playerId: string): SessionMemberPresence | null {
+    const room = this.rooms.get(roomId);
+    return room?.members.get(playerId) ?? null;
+  }
+
+  updateMemberTransform(
+    roomId: string,
+    authenticatedPlayerId: string,
+    payload: {
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      speed?: number;
+      grounded?: boolean;
+      animState?: string;
+      role?: string;
+      seqTick?: number;
+    },
+  ): { accepted: boolean; reason?: string; state?: SessionMemberPresence } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { accepted: false, reason: 'Room not found' };
+    const member = room.members.get(authenticatedPlayerId);
+    if (!member) return { accepted: false, reason: 'Not a room member' };
+
+    const nowMs = Date.now();
+    // Rate limit bursts (> ~28 Hz) cleanly
+    if (nowMs - member.lastSyncAtMs < 35) {
+      return { accepted: false, reason: 'Rate limit exceeded' };
+    }
+
+    const seq = Number(payload?.seqTick ?? member.seqTick + 1);
+    if (Number.isFinite(seq) && seq < member.seqTick) {
+      return { accepted: false, reason: 'Stale sequence tick' };
+    }
+
+    const x = this.clampFinite(payload?.x, -160, 160, member.x);
+    const y = this.clampFinite(payload?.y, -5, 75, member.y);
+    const z = this.clampFinite(payload?.z, -160, 160, member.z);
+    const rotY = this.clampFinite(payload?.rotY, -360, 360, member.rotY);
+
+    // Prevent impossible horizontal speed teleports over short windows
+    const dtSec = Math.max(0.05, (nowMs - member.lastSyncAtMs) / 1000);
+    const dx = x - member.x;
+    const dz = z - member.z;
+    const horizDist = Math.hypot(dx, dz);
+    if (dtSec < 2.0 && horizDist > Math.max(18, 22 * dtSec)) {
+      return { accepted: false, reason: 'Movement speed spike rejected' };
+    }
+
+    member.x = Number(x.toFixed(2));
+    member.y = Number(y.toFixed(2));
+    member.z = Number(z.toFixed(2));
+    member.rotY = Number(rotY.toFixed(1));
+    member.vx = Number(this.clampFinite(payload?.vx, -20, 20, 0).toFixed(2));
+    member.vy = Number(this.clampFinite(payload?.vy, -40, 40, 0).toFixed(2));
+    member.vz = Number(this.clampFinite(payload?.vz, -20, 20, 0).toFixed(2));
+    member.speed = Number(this.clampFinite(payload?.speed, 0, 20, 0).toFixed(2));
+    member.grounded = payload?.grounded !== false;
+    member.animState = String(payload?.animState || 'Idle').slice(0, 16);
+    member.role = String(payload?.role || member.role || 'OwnerEngineer').slice(0, 24);
+    member.seqTick = Number.isFinite(seq) ? Math.floor(seq) : member.seqTick + 1;
+    member.connectionState = 'Connected';
+    member.lastSyncAtMs = nowMs;
+    member.lastHeartbeatUtc = new Date(nowMs).toISOString();
+
+    return { accepted: true, state: member };
+  }
+
+  private clampFinite(val: unknown, min: number, max: number, fallback: number): number {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
   }
 
   private pruneExpiredMembers(): void {

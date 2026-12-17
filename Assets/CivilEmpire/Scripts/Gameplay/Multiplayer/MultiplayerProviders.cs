@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using CivilEmpire.Core;
@@ -9,22 +10,27 @@ using UnityEngine;
 namespace CivilEmpire.Multiplayer
 {
     /// <summary>
-    /// Live NestJS REST + WebSocket backend provider for Phase 11A sessions, rooms, presence, and snapshots.
+    /// Live NestJS REST + Socket.IO WebSocket backend provider for Phase 11A/11B sessions,
+    /// room snapshots, live peer join/leave events, and real-time avatar movement synchronization.
     /// </summary>
     public sealed class NestBackendMultiplayerProvider : IMultiplayerProvider
     {
         private readonly BackendApiClient _api;
+        private readonly SocketIoClientTransport _socket = new();
         private readonly List<RoomMemberPresence> _presence = new();
         private readonly List<MultiplayerSessionRoom> _rooms = new();
         private PlayerOnlineProfile _localProfile;
         private float _heartbeatTimer;
+        private string _pendingJoinRoomId = string.Empty;
+        private string _pendingJoinCode = string.Empty;
 
         public MultiplayerProviderKind ProviderKind => MultiplayerProviderKind.NestBackendRestWs;
-        public string ProviderDisplayName => "NestJS Authoritative Backend (REST/WS)";
+        public string ProviderDisplayName => "NestJS Authoritative Backend (REST + Socket.IO WS)";
         public bool IsLiveNetworkProvider => true;
+        public bool IsRealTimeSocketActive => _socket.IsTransportOpen;
         public bool RequiresConfiguration => _api == null;
         public string ConfigurationStatusMessage => _api != null && _api.IsOnline
-            ? $"Connected to {_api.BaseUrl}"
+            ? (_socket.IsTransportOpen ? $"WebSocket + REST Live ({_api.BaseUrl})" : $"REST Connected, WS Connecting ({_api.BaseUrl})")
             : (_api != null ? $"Configured ({_api.BaseUrl}) — Offline or waiting for server" : "BackendApiClient missing");
 
         public NetworkConnectionPhase ConnectionPhase { get; private set; } = NetworkConnectionPhase.Offline;
@@ -34,9 +40,18 @@ namespace CivilEmpire.Multiplayer
         public MultiplayerBandwidthTelemetry Telemetry { get; } = new();
         public NetworkStateSnapshot LatestSnapshot { get; private set; }
 
+        public event Action<RoomMemberPresence[]> OnRoomSnapshotReceived;
+        public event Action<RoomMemberPresence> OnPeerJoined;
+        public event Action<string> OnPeerLeft;
+        public event Action<string> OnPeerReconnecting;
+        public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+
         public NestBackendMultiplayerProvider(BackendApiClient api)
         {
             _api = api;
+            _socket.OnConnected += HandleSocketConnected;
+            _socket.OnDisconnected += HandleSocketDisconnected;
+            _socket.OnEventReceived += HandleSocketEvent;
         }
 
         public void ConnectAndAuthenticate(PlayerOnlineProfile profile, string serverUrl, Action<bool, string> onComplete)
@@ -56,7 +71,9 @@ namespace CivilEmpire.Multiplayer
 
             if (_api.HasAuthToken && _api.IsOnline)
             {
-                ConnectionPhase = NetworkConnectionPhase.ConnectedOnline;
+                if (!string.IsNullOrEmpty(_api.PlayerId)) _localProfile.playerId = _api.PlayerId;
+                ConnectionPhase = ActiveRoom != null ? NetworkConnectionPhase.JoinedRoom : NetworkConnectionPhase.ConnectedOnline;
+                EnsureWebSocketConnected();
                 EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, "Authenticated with NestJS Backend"));
                 onComplete?.Invoke(true, "Already authenticated with backend.");
                 return;
@@ -74,6 +91,7 @@ namespace CivilEmpire.Multiplayer
                     _localProfile.playerId = resp.playerId;
                     _localProfile.presenceState = OnlinePresenceStatus.Online;
                     ConnectionPhase = NetworkConnectionPhase.ConnectedOnline;
+                    EnsureWebSocketConnected();
                     EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, string.Empty, $"Online as {resp.username}"));
                     onComplete?.Invoke(true, $"Connected as {resp.username}");
                 }
@@ -88,12 +106,22 @@ namespace CivilEmpire.Multiplayer
 
         public void Disconnect(string reason)
         {
-            if (ActiveRoom != null && _api != null && _api.IsOnline)
+            if (ActiveRoom != null)
             {
-                string rid = ActiveRoom.roomId;
-                _api.PostAction($"/multiplayer/sessions/{rid}/leave", "{}", null, enqueueIfOffline: false);
+                if (_socket.IsTransportOpen)
+                {
+                    _socket.Emit("leave_room", $"{{\"room\":\"{ActiveRoom.roomId}\"}}");
+                }
+                if (_api != null && _api.IsOnline)
+                {
+                    string rid = ActiveRoom.roomId;
+                    _api.PostAction($"/multiplayer/sessions/{rid}/leave", "{}", null, enqueueIfOffline: false);
+                }
             }
+            _socket.Disconnect(reason ?? "Client disconnect");
             ActiveRoom = null;
+            _pendingJoinRoomId = string.Empty;
+            _pendingJoinCode = string.Empty;
             _presence.Clear();
             ConnectionPhase = NetworkConnectionPhase.Offline;
             if (_localProfile != null)
@@ -172,12 +200,20 @@ namespace CivilEmpire.Multiplayer
                 Telemetry.bytesReceived += resp.Length;
                 var room = JsonUtility.FromJson<MultiplayerSessionRoom>(resp);
                 ActiveRoom = room;
+                _pendingJoinRoomId = room.roomId;
+                _pendingJoinCode = joinCode ?? string.Empty;
                 ConnectionPhase = NetworkConnectionPhase.JoinedRoom;
                 if (_localProfile != null)
                 {
                     _localProfile.activeRoomId = room.roomId;
                     _localProfile.presenceState = OnlinePresenceStatus.InSession;
                 }
+                EnsureWebSocketConnected();
+                if (_socket.IsTransportOpen)
+                {
+                    EmitSocketJoin(room.roomId, joinCode);
+                }
+                FetchPresenceAndSnapshotNow();
                 EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, room.roomId, $"Created & joined {room.roomName}"));
                 onComplete?.Invoke(true, room, $"Created room {room.roomName}");
             }, enqueueIfOffline: false);
@@ -205,13 +241,20 @@ namespace CivilEmpire.Multiplayer
                 Telemetry.bytesReceived += resp.Length;
                 var room = JsonUtility.FromJson<MultiplayerSessionRoom>(resp);
                 ActiveRoom = room;
+                _pendingJoinRoomId = room.roomId;
+                _pendingJoinCode = joinCode ?? string.Empty;
                 ConnectionPhase = NetworkConnectionPhase.JoinedRoom;
                 if (_localProfile != null)
                 {
                     _localProfile.activeRoomId = room.roomId;
                     _localProfile.presenceState = OnlinePresenceStatus.InSession;
                 }
-                FetchPresenceNow();
+                EnsureWebSocketConnected();
+                if (_socket.IsTransportOpen)
+                {
+                    EmitSocketJoin(room.roomId, joinCode);
+                }
+                FetchPresenceAndSnapshotNow();
                 EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, room.roomId, $"Joined {room.roomName}"));
                 onComplete?.Invoke(true, room, $"Joined {room.roomName}");
             }, enqueueIfOffline: false);
@@ -225,7 +268,13 @@ namespace CivilEmpire.Multiplayer
                 return;
             }
             string rid = ActiveRoom.roomId;
+            if (_socket.IsTransportOpen)
+            {
+                _socket.Emit("leave_room", $"{{\"room\":\"{rid}\"}}");
+            }
             ActiveRoom = null;
+            _pendingJoinRoomId = string.Empty;
+            _pendingJoinCode = string.Empty;
             _presence.Clear();
             ConnectionPhase = _api != null && _api.HasAuthToken ? NetworkConnectionPhase.ConnectedOnline : NetworkConnectionPhase.Offline;
             if (_localProfile != null)
@@ -242,6 +291,7 @@ namespace CivilEmpire.Multiplayer
 
         public void SimulateOrHandleDisconnect(string reason)
         {
+            _socket.Disconnect(reason ?? "Simulated drop");
             ConnectionPhase = NetworkConnectionPhase.Reconnecting;
             if (_localProfile != null) _localProfile.presenceState = OnlinePresenceStatus.Reconnecting;
             EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, $"Disconnected: {reason}. Reconnecting..."));
@@ -265,7 +315,8 @@ namespace CivilEmpire.Multiplayer
                     {
                         _localProfile.presenceState = ActiveRoom != null ? OnlinePresenceStatus.InSession : OnlinePresenceStatus.Online;
                     }
-                    FetchPresenceNow();
+                    EnsureWebSocketConnected();
+                    FetchPresenceAndSnapshotNow();
                     EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, "Reconnected cleanly."));
                     onComplete?.Invoke(true, "Reconnected to backend.");
                 }
@@ -286,6 +337,12 @@ namespace CivilEmpire.Multiplayer
                 return;
             }
 
+            if (_socket.IsTransportOpen)
+            {
+                long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                _socket.Emit("heartbeat_ping", $"{{\"room\":\"{ActiveRoom.roomId}\",\"pingMs\":{_socket.LastPingMs},\"clientTs\":{ts}}}");
+            }
+
             string hbPayload = $"{{\"pingMs\":{Math.Max(15, Telemetry.lastPingMs)}}}";
             Telemetry.packetsSent++;
             Telemetry.bytesSent += hbPayload.Length;
@@ -296,24 +353,39 @@ namespace CivilEmpire.Multiplayer
                     Telemetry.packetsReceived++;
                     Telemetry.bytesReceived += json.Length;
                     Telemetry.lastSyncUtc = DateTime.UtcNow.ToString("O");
-                    try
-                    {
-                        var wrapped = JsonUtility.FromJson<RoomPresenceListWrapper>("{\"items\":" + json + "}");
-                        if (wrapped?.items != null)
-                        {
-                            _presence.Clear();
-                            _presence.AddRange(wrapped.items);
-                            EventBus.Publish(new MultiplayerPresenceUpdatedEvent(ActiveRoom.roomId, _presence.Count));
-                        }
-                    }
-                    catch { /* ignore malformed presence parse */ }
+                    UpdatePresenceFromJson(json);
                 }
                 onAck?.Invoke(ok);
             }, enqueueIfOffline: false);
         }
 
+        public void SendTransformSync(RoomAvatarTransformDto dto)
+        {
+            if (dto == null || ActiveRoom == null) return;
+            var ic = CultureInfo.InvariantCulture;
+            string payload =
+                $"{{\"room\":\"{ActiveRoom.roomId}\",\"x\":{dto.x.ToString("F2", ic)},\"y\":{dto.y.ToString("F2", ic)},\"z\":{dto.z.ToString("F2", ic)}," +
+                $"\"rotY\":{dto.rotY.ToString("F1", ic)},\"vx\":{dto.vx.ToString("F2", ic)},\"vy\":{dto.vy.ToString("F2", ic)},\"vz\":{dto.vz.ToString("F2", ic)}," +
+                $"\"speed\":{dto.speed.ToString("F2", ic)},\"grounded\":{(dto.grounded ? "true" : "false")},\"animState\":\"{dto.animState}\",\"role\":\"{dto.role}\",\"seqTick\":{dto.seqTick}}}";
+
+            if (_socket.IsTransportOpen)
+            {
+                _socket.Emit("sync_transform", payload);
+                SyncSocketCounters();
+            }
+            else if (_api != null && _api.IsOnline)
+            {
+                Telemetry.packetsSent++;
+                Telemetry.bytesSent += payload.Length;
+                _api.PostAction($"/multiplayer/sessions/{Uri.EscapeDataString(ActiveRoom.roomId)}/sync", payload, enqueueIfOffline: false);
+            }
+        }
+
         public void Tick(float deltaTime)
         {
+            _socket.DrainMainThread();
+            SyncSocketCounters();
+
             if (ConnectionPhase != NetworkConnectionPhase.JoinedRoom || ActiveRoom == null) return;
             _heartbeatTimer += deltaTime;
             if (_heartbeatTimer >= 6f)
@@ -323,24 +395,136 @@ namespace CivilEmpire.Multiplayer
             }
         }
 
-        private void FetchPresenceNow()
+        private void EnsureWebSocketConnected()
         {
-            if (ActiveRoom == null || _api == null || !_api.IsOnline) return;
-            _api.GetJson($"/multiplayer/sessions/{Uri.EscapeDataString(ActiveRoom.roomId)}/presence", (ok, json) =>
+            if (_api == null || !_api.HasAuthToken || _socket.IsTransportOpen || _socket.IsConnecting) return;
+            string token = _api.GetJwtTokenForTransport();
+            if (string.IsNullOrEmpty(token)) return;
+            _ = _socket.ConnectAsync(_api.GetWebSocketOriginUrl(), token);
+        }
+
+        private void EmitSocketJoin(string roomId, string joinCode)
+        {
+            if (string.IsNullOrEmpty(roomId)) return;
+            string escCode = (joinCode ?? string.Empty).Replace("\"", string.Empty);
+            _socket.Emit("join_room", $"{{\"room\":\"{roomId}\",\"joinCode\":\"{escCode}\"}}");
+        }
+
+        private void HandleSocketConnected()
+        {
+            if (!string.IsNullOrEmpty(_pendingJoinRoomId))
             {
-                if (!ok || string.IsNullOrEmpty(json)) return;
-                try
+                EmitSocketJoin(_pendingJoinRoomId, _pendingJoinCode);
+            }
+        }
+
+        private void HandleSocketDisconnected(string reason)
+        {
+            if (ActiveRoom != null && ConnectionPhase == NetworkConnectionPhase.JoinedRoom)
+            {
+                ConnectionPhase = NetworkConnectionPhase.Reconnecting;
+                EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom.roomId, $"Socket lost ({reason}); reconnecting..."));
+            }
+        }
+
+        private void HandleSocketEvent(string evt, string payloadJson)
+        {
+            if (string.IsNullOrEmpty(evt) || string.IsNullOrEmpty(payloadJson)) return;
+            try
+            {
+                switch (evt)
                 {
-                    var wrapped = JsonUtility.FromJson<RoomPresenceListWrapper>("{\"items\":" + json + "}");
-                    if (wrapped?.items != null)
+                    case "room_snapshot":
                     {
-                        _presence.Clear();
-                        _presence.AddRange(wrapped.items);
-                        EventBus.Publish(new MultiplayerPresenceUpdatedEvent(ActiveRoom.roomId, _presence.Count));
+                        var snap = JsonUtility.FromJson<RoomSnapshotPayload>(payloadJson);
+                        if (snap?.members != null)
+                        {
+                            _presence.Clear();
+                            _presence.AddRange(snap.members);
+                            OnRoomSnapshotReceived?.Invoke(snap.members);
+                            EventBus.Publish(new MultiplayerPresenceUpdatedEvent(snap.roomId, _presence.Count));
+                        }
+                        break;
+                    }
+                    case "player_joined":
+                    {
+                        var member = JsonUtility.FromJson<RoomMemberPresence>(payloadJson);
+                        if (member != null && !string.IsNullOrEmpty(member.playerId))
+                        {
+                            OnPeerJoined?.Invoke(member);
+                        }
+                        break;
+                    }
+                    case "player_left":
+                    {
+                        var left = JsonUtility.FromJson<PeerLeftPayload>(payloadJson);
+                        if (left != null && !string.IsNullOrEmpty(left.playerId))
+                        {
+                            _presence.RemoveAll(m => m.playerId == left.playerId);
+                            OnPeerLeft?.Invoke(left.playerId);
+                            EventBus.Publish(new MultiplayerPresenceUpdatedEvent(left.roomId, _presence.Count));
+                        }
+                        break;
+                    }
+                    case "player_reconnecting":
+                    {
+                        var recon = JsonUtility.FromJson<PeerLeftPayload>(payloadJson);
+                        if (recon != null && !string.IsNullOrEmpty(recon.playerId))
+                        {
+                            OnPeerReconnecting?.Invoke(recon.playerId);
+                        }
+                        break;
+                    }
+                    case "remote_transform":
+                    {
+                        var dto = JsonUtility.FromJson<RoomAvatarTransformDto>(payloadJson);
+                        if (dto != null && !string.IsNullOrEmpty(dto.playerId))
+                        {
+                            OnRemoteTransformReceived?.Invoke(dto);
+                        }
+                        break;
                     }
                 }
-                catch { }
+            }
+            catch { /* Ignore malformed network packet cleanly */ }
+        }
+
+        private void FetchPresenceAndSnapshotNow()
+        {
+            if (ActiveRoom == null || _api == null || !_api.IsOnline) return;
+            _api.GetJson($"/multiplayer/sessions/{Uri.EscapeDataString(ActiveRoom.roomId)}/avatars", (ok, json) =>
+            {
+                if (!ok || string.IsNullOrEmpty(json)) return;
+                UpdatePresenceFromJson(json, raiseSnapshot: true);
             });
+        }
+
+        private void UpdatePresenceFromJson(string json, bool raiseSnapshot = false)
+        {
+            try
+            {
+                var wrapped = JsonUtility.FromJson<RoomPresenceListWrapper>("{\"items\":" + json + "}");
+                if (wrapped?.items != null)
+                {
+                    _presence.Clear();
+                    _presence.AddRange(wrapped.items);
+                    if (raiseSnapshot) OnRoomSnapshotReceived?.Invoke(wrapped.items);
+                    EventBus.Publish(new MultiplayerPresenceUpdatedEvent(ActiveRoom?.roomId ?? string.Empty, _presence.Count));
+                }
+            }
+            catch { }
+        }
+
+        private void SyncSocketCounters()
+        {
+            if (_socket.IsTransportOpen)
+            {
+                Telemetry.lastPingMs = _socket.LastPingMs;
+                Telemetry.packetsSent = Math.Max(Telemetry.packetsSent, _socket.PacketsSent);
+                Telemetry.packetsReceived = Math.Max(Telemetry.packetsReceived, _socket.PacketsReceived);
+                Telemetry.bytesSent = Math.Max(Telemetry.bytesSent, _socket.BytesSent);
+                Telemetry.bytesReceived = Math.Max(Telemetry.bytesReceived, _socket.BytesReceived);
+            }
         }
 
         [Serializable] private sealed class CreateRoomDto { public string roomName; public bool isPrivate; public string joinCode; public int maxPlayers; public string region; public string gameMode; public string providerKind; }
@@ -349,8 +533,8 @@ namespace CivilEmpire.Multiplayer
     }
 
     /// <summary>
-    /// Deterministic Local Simulation provider for offline sessions and automated EditMode/PlayMode testing
-    /// when external live NestJS/Photon servers are not running. Always clearly reports IsLiveNetworkProvider = false.
+    /// Deterministic Local Simulation provider for offline sessions and automated Phase 11A/11B tests.
+    /// Always sets IsLiveNetworkProvider = false so local tests never misreport real live multiplayer.
     /// </summary>
     public sealed class LocalSimulationMultiplayerProvider : IMultiplayerProvider
     {
@@ -362,6 +546,7 @@ namespace CivilEmpire.Multiplayer
         public MultiplayerProviderKind ProviderKind => MultiplayerProviderKind.LocalSimulation;
         public string ProviderDisplayName => "Local Simulation Provider (Offline / Test Sandbox)";
         public bool IsLiveNetworkProvider => false;
+        public bool IsRealTimeSocketActive => false;
         public bool RequiresConfiguration => false;
         public string ConfigurationStatusMessage => "Local simulation active (no live network transport).";
 
@@ -371,6 +556,13 @@ namespace CivilEmpire.Multiplayer
         public IReadOnlyList<MultiplayerSessionRoom> DiscoveredRooms => _rooms;
         public MultiplayerBandwidthTelemetry Telemetry { get; } = new();
         public NetworkStateSnapshot LatestSnapshot { get; private set; }
+        public RoomAvatarTransformDto LastSentTransform { get; private set; }
+
+        public event Action<RoomMemberPresence[]> OnRoomSnapshotReceived;
+        public event Action<RoomMemberPresence> OnPeerJoined;
+        public event Action<string> OnPeerLeft;
+        public event Action<string> OnPeerReconnecting;
+        public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
 
         public LocalSimulationMultiplayerProvider()
         {
@@ -534,6 +726,7 @@ namespace CivilEmpire.Multiplayer
                 username = _localProfile?.username ?? "CivilBuilder",
                 displayName = _localProfile?.displayName ?? "CivilBuilder",
                 profession = (_localProfile?.primaryProfession ?? WorkerProfession.CivilEngineer).ToString(),
+                level = _localProfile?.level ?? 1,
                 isHost = room.hostPlayerId == _localProfile?.playerId,
                 connectionState = "Connected",
                 pingMs = 12,
@@ -548,9 +741,13 @@ namespace CivilEmpire.Multiplayer
                     username = "sim_host",
                     displayName = $"{room.hostDisplayName} (Sim)",
                     profession = WorkerProfession.SiteSupervisor.ToString(),
+                    level = 3,
                     isHost = true,
                     connectionState = "Connected",
                     pingMs = 18,
+                    x = 3.5f,
+                    y = 0.25f,
+                    z = -2.0f,
                     joinedUtc = DateTime.UtcNow.ToString("O"),
                     lastHeartbeatUtc = DateTime.UtcNow.ToString("O")
                 });
@@ -564,6 +761,8 @@ namespace CivilEmpire.Multiplayer
 
             Telemetry.packetsSent++;
             Telemetry.packetsReceived++;
+            var snapshot = _presence.ToArray();
+            OnRoomSnapshotReceived?.Invoke(snapshot);
             EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, room.roomId, $"Joined Simulated Room {room.roomName}"));
             EventBus.Publish(new MultiplayerPresenceUpdatedEvent(room.roomId, _presence.Count));
             onComplete?.Invoke(true, room, $"Joined {room.roomName} (Simulated)");
@@ -623,6 +822,7 @@ namespace CivilEmpire.Multiplayer
                         _presence[i].lastHeartbeatUtc = DateTime.UtcNow.ToString("O");
                     }
                 }
+                OnRoomSnapshotReceived?.Invoke(_presence.ToArray());
                 EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom.roomId, $"Reconnected to {ActiveRoom.roomName}"));
                 onComplete?.Invoke(true, $"Reconnected to {ActiveRoom.roomName} (Simulated)");
             }
@@ -651,6 +851,49 @@ namespace CivilEmpire.Multiplayer
             onAck?.Invoke(true);
         }
 
+        public void SendTransformSync(RoomAvatarTransformDto dto)
+        {
+            LastSentTransform = dto;
+            if (ConnectionPhase != NetworkConnectionPhase.JoinedRoom || dto == null) return;
+            Telemetry.packetsSent++;
+            Telemetry.bytesSent += 120;
+        }
+
+        public void SimulatePeerJoin(RoomMemberPresence peer)
+        {
+            if (peer == null || ActiveRoom == null) return;
+            if (!_presence.Exists(p => p.playerId == peer.playerId))
+            {
+                _presence.Add(peer);
+                ActiveRoom.memberCount = _presence.Count;
+            }
+            OnPeerJoined?.Invoke(peer);
+            EventBus.Publish(new MultiplayerPresenceUpdatedEvent(ActiveRoom.roomId, _presence.Count));
+        }
+
+        public void SimulatePeerTransform(RoomAvatarTransformDto dto)
+        {
+            if (dto == null || ActiveRoom == null) return;
+            Telemetry.packetsReceived++;
+            Telemetry.bytesReceived += 120;
+            OnRemoteTransformReceived?.Invoke(dto);
+        }
+
+        public void SimulatePeerReconnecting(string playerId)
+        {
+            var m = _presence.Find(p => p.playerId == playerId);
+            if (m != null) m.connectionState = "Reconnecting";
+            OnPeerReconnecting?.Invoke(playerId);
+        }
+
+        public void SimulatePeerLeave(string playerId)
+        {
+            _presence.RemoveAll(p => p.playerId == playerId);
+            if (ActiveRoom != null) ActiveRoom.memberCount = _presence.Count;
+            OnPeerLeft?.Invoke(playerId);
+            if (ActiveRoom != null) EventBus.Publish(new MultiplayerPresenceUpdatedEvent(ActiveRoom.roomId, _presence.Count));
+        }
+
         public void Tick(float deltaTime) { }
 
         private static string HashCode(string code)
@@ -673,6 +916,7 @@ namespace CivilEmpire.Multiplayer
         public MultiplayerProviderKind ProviderKind => MultiplayerProviderKind.PhotonFusion;
         public string ProviderDisplayName => "Photon Fusion SDK Provider";
         public bool IsLiveNetworkProvider => true;
+        public bool IsRealTimeSocketActive => false;
 
 #if FUSION_WEAVER
         public bool RequiresConfiguration => string.IsNullOrEmpty(FusionAppIdConfigured);
@@ -691,6 +935,14 @@ namespace CivilEmpire.Multiplayer
         public IReadOnlyList<MultiplayerSessionRoom> DiscoveredRooms => _rooms;
         public MultiplayerBandwidthTelemetry Telemetry { get; } = new();
         public NetworkStateSnapshot LatestSnapshot { get; private set; }
+
+#pragma warning disable CS0067
+        public event Action<RoomMemberPresence[]> OnRoomSnapshotReceived;
+        public event Action<RoomMemberPresence> OnPeerJoined;
+        public event Action<string> OnPeerLeft;
+        public event Action<string> OnPeerReconnecting;
+        public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+#pragma warning restore CS0067
 
         public void ConnectAndAuthenticate(PlayerOnlineProfile profile, string serverUrl, Action<bool, string> onComplete)
         {
@@ -724,6 +976,8 @@ namespace CivilEmpire.Multiplayer
 
         public void SendHeartbeatAndSyncState(NetworkStateSnapshot snapshot, Action<bool> onAck = null)
             => onAck?.Invoke(false);
+
+        public void SendTransformSync(RoomAvatarTransformDto dto) { }
 
         public void Tick(float deltaTime) { }
     }

@@ -70,6 +70,7 @@ namespace CivilEmpire.Multiplayer
         public MultiplayerProviderKind ActiveProviderKind => ActiveProvider.ProviderKind;
         public NetworkConnectionPhase ConnectionPhase => ActiveProvider.ConnectionPhase;
         public bool IsSimulatedSession => !ActiveProvider.IsLiveNetworkProvider;
+        public bool IsRealTimeSocketActive => ActiveProvider.IsRealTimeSocketActive;
         public bool IsInMultiplayerSession { get; private set; }
         public string ActiveRoomName { get; private set; } = "CivilCity-Global-01";
         public string LastStatusMessage { get; private set; } = "Offline (Single-Player Active)";
@@ -131,7 +132,20 @@ namespace CivilEmpire.Multiplayer
                 : $"Selected {_activeProvider.ProviderDisplayName}";
             LastStatusMessage = statusMessage;
             EventBus.Publish(new MultiplayerSessionChangedEvent(_activeProvider.ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, statusMessage));
+            var syncCtrl = FindAnyObjectByType<NetworkPlayerSyncController>();
+            syncCtrl?.BindProviderEvents();
             return !_activeProvider.RequiresConfiguration;
+        }
+
+        private void OnDestroy()
+        {
+            if (_providers != null)
+            {
+                foreach (var kvp in _providers)
+                {
+                    kvp.Value?.Disconnect("Application shutdown");
+                }
+            }
         }
 
         public void ConnectOnlineSession(string serverUrl = null, Action<bool, string> onDone = null)

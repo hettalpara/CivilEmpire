@@ -48,7 +48,7 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
     this.mpSessions.markDisconnected(playerId);
     const prof = this.mpSessions.getOwnProfile(playerId);
     if (prof.activeRoomId) {
-      this.server?.to(prof.activeRoomId).emit('player_reconnecting', { playerId });
+      this.server?.to(prof.activeRoomId).emit('player_reconnecting', { playerId, roomId: prof.activeRoomId });
     }
   }
 
@@ -59,20 +59,92 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
     const roomId = payload?.room || 'CivilCity-Global-01';
     const summary = this.mpSessions.joinRoom(roomId, playerId, payload?.joinCode);
     client.join(roomId);
-    client.to(roomId).emit('player_joined', { playerId, roomId, socketId: client.id });
-    return { joined: roomId, room: summary };
+
+    const members = this.mpSessions.getRoomPresence(roomId);
+    const selfMember = this.mpSessions.getMemberInRoom(roomId, playerId);
+
+    // Send full existing room roster + spawn coordinates back to joining socket
+    client.emit('room_snapshot', { roomId, room: summary, members });
+    // Notify other room members to spawn this peer avatar
+    client.to(roomId).emit('player_joined', selfMember ?? { playerId, roomId });
+    this.server?.to(roomId).emit('room_presence', { roomId, members });
+    return { joined: roomId, room: summary, members };
+  }
+
+  @SubscribeMessage('leave_room')
+  handleLeave(@ConnectedSocket() client: Socket, @MessageBody() payload: { room: string }) {
+    const playerId = client.data?.playerId as string | undefined;
+    if (!playerId) return { error: 'Unauthorized' };
+    const roomId = payload?.room || 'CivilCity-Global-01';
+    const res = this.mpSessions.leaveRoom(roomId, playerId);
+    client.leave(roomId);
+    client.to(roomId).emit('player_left', { playerId, roomId });
+    if (!res.roomClosed) {
+      try {
+        this.server?.to(roomId).emit('room_presence', { roomId, members: this.mpSessions.getRoomPresence(roomId) });
+      } catch {
+        // Ignore if room deleted
+      }
+    }
+    return res;
   }
 
   @SubscribeMessage('sync_transform')
   handleTransform(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { room: string; position: number[]; rotationY: number },
+    @MessageBody()
+    payload: {
+      room: string;
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      speed?: number;
+      grounded?: boolean;
+      animState?: string;
+      role?: string;
+      seqTick?: number;
+    },
   ) {
     const playerId = client.data?.playerId as string | undefined;
     if (!playerId) return;
     const roomId = payload?.room || 'CivilCity-Global-01';
-    if (!this.mpSessions.isPlayerInRoom(roomId, playerId)) return;
-    client.to(roomId).emit('remote_transform', { ...payload, playerId });
+    const result = this.mpSessions.updateMemberTransform(roomId, playerId, payload);
+    if (!result.accepted || !result.state) return;
+
+    client.to(roomId).emit('remote_transform', {
+      roomId,
+      playerId,
+      displayName: result.state.displayName,
+      profession: result.state.profession,
+      role: result.state.role,
+      level: result.state.level,
+      x: result.state.x,
+      y: result.state.y,
+      z: result.state.z,
+      rotY: result.state.rotY,
+      vx: result.state.vx,
+      vy: result.state.vy,
+      vz: result.state.vz,
+      speed: result.state.speed,
+      grounded: result.state.grounded,
+      animState: result.state.animState,
+      seqTick: result.state.seqTick,
+      serverTs: Date.now(),
+    });
+  }
+
+  @SubscribeMessage('heartbeat_ping')
+  handleHeartbeat(@ConnectedSocket() client: Socket, @MessageBody() payload: { room?: string; pingMs?: number; clientTs?: number }) {
+    const playerId = client.data?.playerId as string | undefined;
+    if (!playerId) return;
+    if (payload?.room && this.mpSessions.isPlayerInRoom(payload.room, playerId)) {
+      this.mpSessions.heartbeat(payload.room, playerId, payload.pingMs);
+    }
+    client.emit('heartbeat_pong', { clientTs: payload?.clientTs ?? Date.now(), serverTs: Date.now() });
   }
 
   @SubscribeMessage('sync_construction')
@@ -90,6 +162,18 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
   broadcastRoomPresence(roomId: string, members: unknown) {
     if (this.server) {
       this.server.to(roomId).emit('room_presence', { roomId, members });
+    }
+  }
+
+  broadcastPlayerJoined(roomId: string, member: unknown) {
+    if (this.server) {
+      this.server.to(roomId).emit('player_joined', member);
+    }
+  }
+
+  broadcastPlayerLeft(roomId: string, playerId: string) {
+    if (this.server) {
+      this.server.to(roomId).emit('player_left', { playerId, roomId });
     }
   }
 

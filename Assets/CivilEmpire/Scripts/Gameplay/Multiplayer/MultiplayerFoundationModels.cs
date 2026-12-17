@@ -104,17 +104,69 @@ namespace CivilEmpire.Multiplayer
         public string username;
         public string displayName;
         public string profession;
+        public string role = "OwnerEngineer";
+        public int level = 1;
         public bool isHost;
         public string connectionState = "Connected";
         public int pingMs = 35;
         public string joinedUtc;
         public string lastHeartbeatUtc;
+        public float x;
+        public float y = 0.25f;
+        public float z;
+        public float rotY;
+        public float vx;
+        public float vy;
+        public float vz;
+        public float speed;
+        public bool grounded = true;
+        public string animState = "Idle";
+        public int seqTick;
     }
 
     [Serializable]
     public sealed class RoomPresenceListWrapper
     {
         public RoomMemberPresence[] items;
+    }
+
+    [Serializable]
+    public sealed class RoomSnapshotPayload
+    {
+        public string roomId;
+        public MultiplayerSessionRoom room;
+        public RoomMemberPresence[] members;
+    }
+
+    [Serializable]
+    public sealed class RoomAvatarTransformDto
+    {
+        public string roomId;
+        public string room;
+        public string playerId;
+        public string displayName;
+        public string profession;
+        public string role;
+        public int level = 1;
+        public float x;
+        public float y;
+        public float z;
+        public float rotY;
+        public float vx;
+        public float vy;
+        public float vz;
+        public float speed;
+        public bool grounded = true;
+        public string animState = "Idle";
+        public int seqTick;
+        public long serverTs;
+    }
+
+    [Serializable]
+    public sealed class PeerLeftPayload
+    {
+        public string playerId;
+        public string roomId;
     }
 
     [Serializable]
@@ -153,6 +205,7 @@ namespace CivilEmpire.Multiplayer
         public string lastAccountEmail = string.Empty;
         public string authProvider = "guest";
         public bool autoReconnect = true;
+        public int syncRateHz = 15;
         public PlayerOnlineProfile cachedProfile = new();
     }
 
@@ -198,13 +251,14 @@ namespace CivilEmpire.Multiplayer
 
     /// <summary>
     /// Pluggable networking provider abstraction isolating authentication, session discovery,
-    /// room lifecycle, presence, reconnection, and network state snapshots from concrete SDKs.
+    /// room lifecycle, presence, reconnection, and Phase 11B real-time player transform/animation sync.
     /// </summary>
     public interface IMultiplayerProvider
     {
         MultiplayerProviderKind ProviderKind { get; }
         string ProviderDisplayName { get; }
         bool IsLiveNetworkProvider { get; }
+        bool IsRealTimeSocketActive { get; }
         bool RequiresConfiguration { get; }
         string ConfigurationStatusMessage { get; }
 
@@ -215,6 +269,12 @@ namespace CivilEmpire.Multiplayer
         MultiplayerBandwidthTelemetry Telemetry { get; }
         NetworkStateSnapshot LatestSnapshot { get; }
 
+        event Action<RoomMemberPresence[]> OnRoomSnapshotReceived;
+        event Action<RoomMemberPresence> OnPeerJoined;
+        event Action<string> OnPeerLeft;
+        event Action<string> OnPeerReconnecting;
+        event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+
         void ConnectAndAuthenticate(PlayerOnlineProfile profile, string serverUrl, Action<bool, string> onComplete);
         void Disconnect(string reason);
         void RefreshSessionBrowser(string search, bool includePrivate, string region, Action<bool, IReadOnlyList<MultiplayerSessionRoom>> onComplete);
@@ -224,6 +284,7 @@ namespace CivilEmpire.Multiplayer
         void SimulateOrHandleDisconnect(string reason);
         void TryReconnect(Action<bool, string> onComplete);
         void SendHeartbeatAndSyncState(NetworkStateSnapshot snapshot, Action<bool> onAck = null);
+        void SendTransformSync(RoomAvatarTransformDto transformDto);
         void Tick(float deltaTime);
     }
 }

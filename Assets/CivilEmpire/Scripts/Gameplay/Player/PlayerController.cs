@@ -92,6 +92,20 @@ namespace CivilEmpire.Player
         public bool IsGrounded { get; private set; } = true;
         public bool JustLanded { get; private set; }
         public float CurrentHorizontalSpeed { get; private set; }
+        public Vector3 HorizontalVelocityVector => _horizontalVelocity;
+        public float VerticalVelocityValue => _velocity.y;
+        public float SprintSpeed => sprintSpeed;
+        public float TurnRateDegPerSec { get; private set; }
+        public string CurrentAnimStateLabel
+        {
+            get
+            {
+                if (!IsGrounded) return "Jump";
+                if (CurrentHorizontalSpeed >= sprintSpeed * 0.72f) return "Run";
+                if (CurrentHorizontalSpeed > 0.15f) return "Walk";
+                return "Idle";
+            }
+        }
         public string CurrentLocationName { get; private set; } = "Central Plaza";
         public string LastCollisionName { get; private set; } = string.Empty;
 
@@ -371,6 +385,7 @@ namespace CivilEmpire.Player
 
             CurrentHorizontalSpeed = _horizontalVelocity.magnitude;
             float turnRate = Mathf.DeltaAngle(_prevYaw, transform.eulerAngles.y) / Mathf.Max(0.0001f, Time.deltaTime);
+            TurnRateDegPerSec = turnRate;
             _prevYaw = transform.eulerAngles.y;
 
             if (animatorBridge != null)

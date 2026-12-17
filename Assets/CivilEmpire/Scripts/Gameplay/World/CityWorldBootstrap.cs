@@ -58,6 +58,7 @@ namespace CivilEmpire.World
             EnsureSingleton<BackendApiClient>("GameSystems");
             EnsureSingleton<OnlineAuthService>("GameSystems");
             EnsureSingleton<MultiplayerManager>("GameSystems");
+            EnsureSingleton<NetworkPlayerSyncController>("GameSystems");
             EnsureSingleton<RewardedAdsService>("GameSystems");
             EnsureSingleton<GameSessionCoordinator>("GameSystems");
             EnsureSingleton<CivilEmpireHUD>("GameUI");

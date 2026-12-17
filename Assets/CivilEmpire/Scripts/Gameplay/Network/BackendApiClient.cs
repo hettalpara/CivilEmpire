@@ -86,6 +86,23 @@ namespace CivilEmpire.Network
         public bool IsOnline { get; private set; }
         public bool HasAuthToken => !string.IsNullOrEmpty(_jwtToken);
 
+        public string GetWebSocketOriginUrl()
+        {
+            if (string.IsNullOrWhiteSpace(baseUrl)) return "ws://127.0.0.1:4000";
+            try
+            {
+                var uri = new Uri(baseUrl);
+                string scheme = uri.Scheme == "https" ? "wss" : "ws";
+                return $"{scheme}://{uri.Authority}";
+            }
+            catch
+            {
+                return "ws://127.0.0.1:4000";
+            }
+        }
+
+        internal string GetJwtTokenForTransport() => _jwtToken ?? string.Empty;
+
         public void SetBaseUrl(string url)
         {
             if (!string.IsNullOrWhiteSpace(url)) baseUrl = url.TrimEnd('/');
