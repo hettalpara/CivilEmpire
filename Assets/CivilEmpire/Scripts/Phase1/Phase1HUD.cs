@@ -32,6 +32,9 @@ namespace CivilEmpire.Phase1
         private Text _inspectCategory;
         private Text _inspectBody;
         private Text _inspectSpecs;
+        private Button _travelSceneBtn;
+        private Text _travelSceneBtnText;
+        private string _pendingTargetScene;
 
         private static Font UiFont => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
@@ -103,7 +106,7 @@ namespace CivilEmpire.Phase1
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20, -132), new Vector2(540, -18));
             _playerInfoText = CreateText("PlayerInfoText", infoCard, "Player Info", 19, Color.white, TextAnchor.UpperLeft);
 
-            // 3. Top-Right Camera Switch & Graphics Quality Controls
+            // 3. Top-Right Camera Switch, Graphics Quality & CivilCity Travel Controls
             var camBtn = CreateButton("CameraSwitchBtn", safeRt, "CAM: 3RD PERSON", new Color(0.16f, 0.42f, 0.66f),
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-285, -88), new Vector2(-20, -18),
                 () => _cameraRig?.ToggleFirstThirdPerson(), 19);
@@ -113,6 +116,10 @@ namespace CivilEmpire.Phase1
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470, -88), new Vector2(-298, -18),
                 CycleGraphicsTier, 18);
             _qualityLabel = gfxBtn.GetComponentInChildren<Text>();
+
+            CreateButton("CityWorldBtn", safeRt, "CIVIL CITY", new Color(0.15f, 0.54f, 0.34f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-650, -88), new Vector2(-482, -18),
+                () => CitySceneLoader.LoadCivilCity(), 18);
 
             // 4. Proximity Object Prompt Banner (Top-Center)
             var promptPanel = CreatePanel("ProximityBanner", safeRt, new Color(0.07f, 0.10f, 0.16f, 0.82f),
@@ -165,8 +172,20 @@ namespace CivilEmpire.Phase1
                 new Vector2(0.03f, 0.18f), new Vector2(0.97f, 0.33f), Vector2.zero, Vector2.zero);
             _inspectSpecs = CreateText("Specs", specsRt, "Specs", 18, new Color(0.76f, 0.96f, 0.80f), TextAnchor.MiddleLeft);
 
+            _travelSceneBtn = CreateButton("TravelSceneBtn", modalRt, "TRAVEL TO DISTRICT", new Color(0.16f, 0.56f, 0.36f),
+                new Vector2(0.06f, 0.03f), new Vector2(0.48f, 0.15f), Vector2.zero, Vector2.zero,
+                () =>
+                {
+                    if (!string.IsNullOrEmpty(_pendingTargetScene))
+                    {
+                        CitySceneLoader.LoadScene(_pendingTargetScene);
+                    }
+                }, 20);
+            _travelSceneBtnText = _travelSceneBtn.GetComponentInChildren<Text>();
+            _travelSceneBtn.gameObject.SetActive(false);
+
             CreateButton("CloseModalBtn", modalRt, "CLOSE", new Color(0.72f, 0.22f, 0.22f),
-                new Vector2(0.35f, 0.03f), new Vector2(0.65f, 0.15f), Vector2.zero, Vector2.zero,
+                new Vector2(0.52f, 0.03f), new Vector2(0.94f, 0.15f), Vector2.zero, Vector2.zero,
                 () => _inspectModal.SetActive(false), 22);
 
             _inspectModal.SetActive(false);
@@ -205,10 +224,11 @@ namespace CivilEmpire.Phase1
             if (_playerInfoText == null || _player == null) return;
             Vector3 p = _player.transform.position;
             string cam = _cameraRig != null ? _cameraRig.Mode.ToString() : "ThirdPerson";
+            string plotNav = _player.GetNearestPlotNavigationSummary();
             _playerInfoText.text =
                 $"<b>{_player.PlayerName}</b> — {_player.PlayerTitle}\n" +
-                $"State: {_player.MotionState} ({_player.CurrentHorizontalSpeed:F1} m/s) | Camera: {cam}\n" +
-                $"Pos: ({p.x:F1}, {p.z:F1}) | Inspected: {_player.InspectedObjectsCount}\n" +
+                $"State: {_player.MotionState} ({_player.CurrentHorizontalSpeed:F1} m/s) | Cam: {cam}\n" +
+                $"Plot Nav: {plotNav} | Inspected: {_player.InspectedObjectsCount}\n" +
                 $"Drag right screen to look | Approach objects to Interact";
         }
 
@@ -232,10 +252,25 @@ namespace CivilEmpire.Phase1
         private void OnObjectInteracted(Phase1ObjectInteractedEvent evt)
         {
             if (evt.Target == null || _inspectModal == null) return;
+            string plotTag = evt.Target.IsLandPlot && !string.IsNullOrEmpty(evt.Target.PlotCode)
+                ? $"  |  Plot ID: {evt.Target.PlotCode}"
+                : string.Empty;
             _inspectTitle.text = evt.Target.ObjectName;
-            _inspectCategory.text = $"Category: {evt.Target.Category}  |  Inspections: {evt.Target.TimesInspected}";
+            _inspectCategory.text = $"Category: {evt.Target.Category}{plotTag}  |  Inspections: {evt.Target.TimesInspected}";
             _inspectBody.text = evt.Target.Description;
             _inspectSpecs.text = evt.Target.TechnicalSpecs;
+
+            _pendingTargetScene = evt.Target.TargetSceneName;
+            if (_travelSceneBtn != null)
+            {
+                bool hasPortal = !string.IsNullOrEmpty(_pendingTargetScene);
+                _travelSceneBtn.gameObject.SetActive(hasPortal);
+                if (hasPortal && _travelSceneBtnText != null)
+                {
+                    _travelSceneBtnText.text = $"ENTER {_pendingTargetScene.ToUpperInvariant()}";
+                }
+            }
+
             _inspectModal.SetActive(true);
             RefreshPlayerInfo();
         }

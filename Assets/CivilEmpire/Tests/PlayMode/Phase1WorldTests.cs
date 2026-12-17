@@ -80,5 +80,38 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.IsTrue(player.TriggerInteract(), "Expected TriggerInteract to succeed near Empty Land Plot");
             Assert.GreaterOrEqual(player.InspectedObjectsCount, 1);
         }
+
+        [UnityTest]
+        public IEnumerator CivilCity_LoadsCleanly_WithPlots_Vehicles_HUD_And_BidirectionalSceneLoading()
+        {
+            Assert.IsTrue(CitySceneLoader.CanLoad(CitySceneLoader.CivilCitySceneName), "CivilCity missing from Build Settings");
+            Assert.IsTrue(CitySceneLoader.CanLoad(CitySceneLoader.Phase1SceneName), "Phase1_ConstructionSite missing from Build Settings");
+
+            yield return SceneManager.LoadSceneAsync(CitySceneLoader.CivilCitySceneName, LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+
+            var landMgr = Object.FindAnyObjectByType<CivilEmpire.Land.LandManager>();
+            var fleetMgr = Object.FindAnyObjectByType<CivilEmpire.Vehicles.VehicleFleetManager>();
+            var player = Object.FindAnyObjectByType<CivilEmpire.Player.PlayerController>();
+            var cameraRig = Object.FindAnyObjectByType<CivilEmpire.Player.CameraRigController>();
+            var hud = Object.FindAnyObjectByType<CivilEmpire.UI.CivilEmpireHUD>();
+            var portal = Object.FindAnyObjectByType<CivilEmpire.World.ScenePortalSign>();
+
+            Assert.IsNotNull(landMgr, "LandManager missing in CivilCity");
+            Assert.GreaterOrEqual(landMgr.Plots.Count, 9, "Expected at least 9 interactive LandPlots in CivilCity");
+            Assert.IsNotNull(fleetMgr, "VehicleFleetManager missing in CivilCity");
+            Assert.GreaterOrEqual(fleetMgr.Fleet.Count, 4, "Expected 4 ConstructionVehicles in CivilCity");
+            Assert.IsNotNull(player, "PlayerController missing in CivilCity");
+            Assert.IsNotNull(cameraRig, "CameraRigController missing in CivilCity");
+            Assert.IsNotNull(hud, "CivilEmpireHUD missing in CivilCity");
+            Assert.IsNotNull(portal, "ScenePortalSign missing in CivilCity");
+
+            // Test transitioning back to Phase1_ConstructionSite via CitySceneLoader
+            Assert.IsTrue(CitySceneLoader.LoadPhase1Site());
+            yield return null;
+            yield return null;
+            Assert.AreEqual(CitySceneLoader.Phase1SceneName, SceneManager.GetActiveScene().name);
+        }
     }
 }

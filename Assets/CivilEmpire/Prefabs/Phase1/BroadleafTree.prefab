@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &6703316855973209200
+--- !u!1 &1972933213495550077
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,9 +8,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 3003845867125162008}
-  - component: {fileID: 4922519420891703755}
-  - component: {fileID: 9052536066113838010}
+  - component: {fileID: 8659779985874472942}
+  - component: {fileID: 1353227155735069120}
+  - component: {fileID: 4321240796733891506}
   m_Layer: 0
   m_Name: BroadleafTree
   m_TagString: Untagged
@@ -18,29 +18,29 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &3003845867125162008
+--- !u!4 &8659779985874472942
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6703316855973209200}
+  m_GameObject: {fileID: 1972933213495550077}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 629388252957023739}
+  - {fileID: 6794133052445997175}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!65 &4922519420891703755
+--- !u!65 &1353227155735069120
 BoxCollider:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6703316855973209200}
+  m_GameObject: {fileID: 1972933213495550077}
   m_Material: {fileID: 0}
   m_IncludeLayers:
     serializedVersion: 2
@@ -53,15 +53,15 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 4.102826, y: 6.615, z: 4.025}
-  m_Center: {x: 0.13740897, y: 3.3075, z: -0.00000047683716}
---- !u!114 &9052536066113838010
+  m_Size: {x: 0.65, y: 3.6, z: 0.65}
+  m_Center: {x: 0, y: 1.8, z: 0}
+--- !u!114 &4321240796733891506
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6703316855973209200}
+  m_GameObject: {fileID: 1972933213495550077}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: aacd5817aa29f494cb6d81c3a553af37, type: 3}
@@ -69,58 +69,61 @@ MonoBehaviour:
   m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.InteractableObject
   objectName: Oak Tree
   category: Environment
-  description: Mature broadleaf tree bordering the residential construction street.
-  technicalSpecs: 'Height: ~6.2m | Foliage: Broadleaf'
+  description: Mature broadleaf tree bordering the residential district.
+  technicalSpecs: 'Height: ~6.8m | Canopy: Broadleaf'
   interactionRadius: 4.5
---- !u!1001 &1096257302969973264
+  isLandPlot: 0
+  plotCode: 
+  targetSceneName: 
+--- !u!1001 &6468054716511543196
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 3003845867125162008}
+    m_TransformParent: {fileID: 8659779985874472942}
     m_Modifications:
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalPosition.x
       value: -0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalPosition.y
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalPosition.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalRotation.w
       value: 0.7071067
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalRotation.x
       value: -0.7071068
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalRotation.y
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalRotation.z
       value: -0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalEulerAnglesHint.y
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 919132149155446097, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
+    - target: {fileID: 919132149155446097, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
       propertyPath: m_Name
       value: Model
       objectReference: {fileID: 0}
@@ -128,9 +131,9 @@ PrefabInstance:
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
     m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
---- !u!4 &629388252957023739 stripped
+  m_SourcePrefab: {fileID: 100100000, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
+--- !u!4 &6794133052445997175 stripped
 Transform:
-  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 657e23d7c879b7a4a941a7aec7f83cde, type: 3}
-  m_PrefabInstance: {fileID: 1096257302969973264}
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 64348bc48bc1d574aa59b9f796c15b8f, type: 3}
+  m_PrefabInstance: {fileID: 6468054716511543196}
   m_PrefabAsset: {fileID: 0}

@@ -1,0 +1,175 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1401550098435824286
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2253678079017443858}
+  - component: {fileID: 3522416454389622066}
+  - component: {fileID: 6984182176333285714}
+  m_Layer: 0
+  m_Name: PFB_ScaffoldingTower
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2253678079017443858
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1401550098435824286}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 6747209162067389419}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!65 &3522416454389622066
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1401550098435824286}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 4.5, y: 5.4, z: 1.5}
+  m_Center: {x: 0, y: 2.7, z: 0}
+--- !u!114 &6984182176333285714
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1401550098435824286}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aacd5817aa29f494cb6d81c3a553af37, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.InteractableObject
+  objectName: Steel Scaffolding Tower
+  category: Construction Gear
+  description: 3-tier tubular steel scaffolding with timber deck planks, guardrails, and access ladder.
+  technicalSpecs: 'Height: 5.4m | 2 Bays'
+  interactionRadius: 4.5
+  isLandPlot: 0
+  plotCode: 
+  targetSceneName: 
+--- !u!1001 &6496547471965342720
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 2253678079017443858}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071067
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8380351090008865597, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: -6712540343367637646, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: -6527501733678438014, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: -3832459777927478137, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: -3643273825231689109, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: 919132149155446097, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: m_Name
+      value: Model
+      objectReference: {fileID: 0}
+    - target: {fileID: 2047213474432560704, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: 4096997076203370391, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: 4159380905653190306, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    - target: {fileID: 5754340265060750481, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8661aaf345067184e866ba0433ef1314, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+--- !u!4 &6747209162067389419 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: fc4283689aefa68409ecfece56b517f7, type: 3}
+  m_PrefabInstance: {fileID: 6496547471965342720}
+  m_PrefabAsset: {fileID: 0}

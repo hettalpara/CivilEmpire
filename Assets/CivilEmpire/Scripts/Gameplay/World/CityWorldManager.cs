@@ -59,6 +59,10 @@ namespace CivilEmpire.World
 
         private void Awake()
         {
+            if (sunLight == null)
+            {
+                sunLight = RenderSettings.sun;
+            }
             if (districts.Count == 0)
             {
                 SeedDefaultDistricts();

@@ -29,11 +29,19 @@ namespace CivilEmpire.Phase1
         [SerializeField] private string technicalSpecs = "Status: Ready";
         [SerializeField] private float interactionRadius = 4.0f;
 
+        [Header("Land Plot & Navigation Metadata")]
+        [SerializeField] private bool isLandPlot;
+        [SerializeField] private string plotCode = "";
+        [SerializeField] private string targetSceneName = "";
+
         public string ObjectName => objectName;
         public string Category => category;
         public string Description => description;
         public string TechnicalSpecs => technicalSpecs;
         public float InteractionRadius => interactionRadius;
+        public bool IsLandPlot => isLandPlot;
+        public string PlotCode => plotCode;
+        public string TargetSceneName => targetSceneName;
         public int TimesInspected { get; private set; }
 
         public void Configure(string title, string cat, string desc, string specs, float radius = 4.0f)
@@ -43,6 +51,19 @@ namespace CivilEmpire.Phase1
             description = desc;
             technicalSpecs = specs;
             interactionRadius = radius;
+        }
+
+        public void ConfigurePlot(string code, string title, string cat, string desc, string specs, float radius = 12.5f)
+        {
+            isLandPlot = true;
+            plotCode = code;
+            Configure(title, cat, desc, specs, radius);
+        }
+
+        public void ConfigureScenePortal(string sceneName, string title, string cat, string desc, string specs, float radius = 4.5f)
+        {
+            targetSceneName = sceneName;
+            Configure(title, cat, desc, specs, radius);
         }
 
         public void Interact(GameObject interactor)

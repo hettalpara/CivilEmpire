@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &3113997689743398983
+--- !u!1 &1263779470958457367
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,9 +8,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 5325771992376717056}
-  - component: {fileID: 7084357346100381077}
-  - component: {fileID: 5391881649941661502}
+  - component: {fileID: 7525654648788344516}
+  - component: {fileID: 1466074607391845312}
+  - component: {fileID: 1201453917884660438}
   m_Layer: 0
   m_Name: ExcavatorProp
   m_TagString: Untagged
@@ -18,29 +18,29 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &5325771992376717056
+--- !u!4 &7525654648788344516
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3113997689743398983}
+  m_GameObject: {fileID: 1263779470958457367}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 7459071583705040692}
+  - {fileID: 7866565256432884335}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!65 &7084357346100381077
+--- !u!65 &1466074607391845312
 BoxCollider:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3113997689743398983}
+  m_GameObject: {fileID: 1263779470958457367}
   m_Material: {fileID: 0}
   m_IncludeLayers:
     serializedVersion: 2
@@ -53,32 +53,35 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 2.9499998, y: 4.8374467, z: 5.54508}
-  m_Center: {x: 0, y: 0.96872354, z: -0.99754}
---- !u!114 &5391881649941661502
+  m_Size: {x: 2.8, y: 2.8, z: 5.6}
+  m_Center: {x: 0, y: 1.4, z: 0.8}
+--- !u!114 &1201453917884660438
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3113997689743398983}
+  m_GameObject: {fileID: 1263779470958457367}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: aacd5817aa29f494cb6d81c3a553af37, type: 3}
   m_Name: 
   m_EditorClassIdentifier: CivilEmpire.Phase1::CivilEmpire.Phase1.InteractableObject
-  objectName: CAT-320 Excavator
+  objectName: CAT-320 Hydraulic Excavator
   category: Heavy Machinery
-  description: Tracked hydraulic excavator staged on the construction yard.
+  description: Tracked excavator with hydraulic boom, stick, and toothed digging bucket.
   technicalSpecs: 'Engine: 162 HP | Bucket: 1.2 m3'
   interactionRadius: 4.5
---- !u!1001 &6920145215068987615
+  isLandPlot: 0
+  plotCode: 
+  targetSceneName: 
+--- !u!1001 &7683455499758599556
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 5325771992376717056}
+    m_TransformParent: {fileID: 7525654648788344516}
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: bfed0e7983a24c54f8fecc32a1ac787d, type: 3}
       propertyPath: m_LocalPosition.x
@@ -129,8 +132,8 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: bfed0e7983a24c54f8fecc32a1ac787d, type: 3}
---- !u!4 &7459071583705040692 stripped
+--- !u!4 &7866565256432884335 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: bfed0e7983a24c54f8fecc32a1ac787d, type: 3}
-  m_PrefabInstance: {fileID: 6920145215068987615}
+  m_PrefabInstance: {fileID: 7683455499758599556}
   m_PrefabAsset: {fileID: 0}

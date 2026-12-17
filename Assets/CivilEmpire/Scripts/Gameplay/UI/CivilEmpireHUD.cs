@@ -384,6 +384,20 @@ namespace CivilEmpire.UI
 
             UIBuilderHelper.CreateText("Summary", right, sb.ToString(), 16, new Color(0.9f, 0.95f, 1f));
 
+            UIBuilderHelper.CreateButton("GoToPlot", right, $"Navigate to {sel.DisplayName}", new Color(0.18f, 0.42f, 0.68f), () =>
+            {
+                if (_player != null)
+                {
+                    var cc = _player.GetComponent<CharacterController>();
+                    if (cc != null) cc.enabled = false;
+                    _player.transform.position = sel.transform.position + new Vector3(0f, 0.25f, -12.5f);
+                    _player.transform.rotation = Quaternion.identity;
+                    if (cc != null) cc.enabled = true;
+                    SetStatusBanner($"Arrived at {sel.DisplayName} ({sel.PlotId}) — Zone: {sel.Zone}");
+                    ToggleDrawer();
+                }
+            }, 16);
+
             if (!sel.IsOwned)
             {
                 UIBuilderHelper.CreateButton("BuyPlot", right, $"Buy Land (${sel.LandPrice:N0})", new Color(0.15f, 0.56f, 0.28f), () =>
@@ -791,6 +805,11 @@ namespace CivilEmpire.UI
                     _world.SetWeather((WeatherType)next);
                     RebuildActiveTab();
                 }
+            });
+
+            UIBuilderHelper.CreateButton("VisitPhase1Site", right, "Travel to Construction Site (Phase 1)", new Color(0.16f, 0.52f, 0.36f), () =>
+            {
+                CitySceneLoader.LoadPhase1Site();
             });
         }
 

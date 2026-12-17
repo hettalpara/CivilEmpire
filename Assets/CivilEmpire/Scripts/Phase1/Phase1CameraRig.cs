@@ -96,6 +96,26 @@ namespace CivilEmpire.Phase1
                 if (Mathf.Abs(scroll) > 0.01f) AddZoomDelta(scroll * 0.015f);
             }
 
+            // Mobile two-finger pinch zoom
+            if (Touchscreen.current != null)
+            {
+                var touches = Touchscreen.current.touches;
+                if (touches.Count >= 2 && touches[0].isInProgress && touches[1].isInProgress)
+                {
+                    Vector2 p0 = touches[0].position.ReadValue();
+                    Vector2 p1 = touches[1].position.ReadValue();
+                    Vector2 d0 = touches[0].delta.ReadValue();
+                    Vector2 d1 = touches[1].delta.ReadValue();
+                    float prevDist = Vector2.Distance(p0 - d0, p1 - d1);
+                    float curDist = Vector2.Distance(p0, p1);
+                    float pinchDelta = curDist - prevDist;
+                    if (Mathf.Abs(pinchDelta) > 0.25f)
+                    {
+                        AddZoomDelta(pinchDelta * 0.02f);
+                    }
+                }
+            }
+
             _yaw += look.x * lookSensitivity;
             float pitchLimitMin = mode == CameraViewMode.FirstPerson ? -75f : -28f;
             float pitchLimitMax = mode == CameraViewMode.FirstPerson ? 75f : 65f;

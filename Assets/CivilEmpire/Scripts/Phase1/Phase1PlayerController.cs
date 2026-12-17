@@ -62,6 +62,8 @@ namespace CivilEmpire.Phase1
         private InteractableObject _focusedTarget;
         private PlayerMotionState _lastPublishedState = (PlayerMotionState)(-1);
         private float _statsPublishTimer;
+        private InteractableObject[] _cachedPlots;
+        private float _plotCacheTimer;
 
         public string PlayerName => playerName;
         public string PlayerTitle => playerTitle;
@@ -171,6 +173,45 @@ namespace CivilEmpire.Phase1
             if (Keyboard.current != null && Keyboard.current.vKey.wasPressedThisFrame && cameraRig != null) cameraRig.ToggleFirstThirdPerson();
 
             UpdateInteractionProbe();
+        }
+
+        public string GetNearestPlotNavigationSummary()
+        {
+            _plotCacheTimer -= Time.deltaTime;
+            if (_cachedPlots == null || _plotCacheTimer <= 0f)
+            {
+                _plotCacheTimer = 2.0f;
+                var all = FindObjectsByType<InteractableObject>(FindObjectsSortMode.None);
+                var list = new System.Collections.Generic.List<InteractableObject>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] != null && all[i].IsLandPlot) list.Add(all[i]);
+                }
+                _cachedPlots = list.ToArray();
+            }
+
+            if (_cachedPlots == null || _cachedPlots.Length == 0) return "No surveyed plots nearby";
+
+            InteractableObject nearest = null;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < _cachedPlots.Length; i++)
+            {
+                if (_cachedPlots[i] == null) continue;
+                float d = Vector3.Distance(transform.position, _cachedPlots[i].transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    nearest = _cachedPlots[i];
+                }
+            }
+
+            if (nearest == null) return "No surveyed plots nearby";
+            Vector3 delta = nearest.transform.position - transform.position;
+            string dir = Mathf.Abs(delta.z) >= Mathf.Abs(delta.x)
+                ? (delta.z >= 0 ? "N" : "S")
+                : (delta.x >= 0 ? "E" : "W");
+            string code = string.IsNullOrEmpty(nearest.PlotCode) ? nearest.ObjectName : nearest.PlotCode;
+            return bestDist < 12f ? $"{code} (ON SITE)" : $"{code} ({bestDist:F0}m {dir})";
         }
 
         private Vector2 ReadInput()

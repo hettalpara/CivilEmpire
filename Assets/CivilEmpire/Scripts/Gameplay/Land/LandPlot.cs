@@ -110,6 +110,10 @@ namespace CivilEmpire.Land
             UpdateVisualStatus();
         }
 
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private MaterialPropertyBlock _mpb;
+
         private void UpdateVisualStatus()
         {
             if (boundaryPadRenderer == null || boundaryPadRenderer.sharedMaterial == null) return;
@@ -122,7 +126,11 @@ namespace CivilEmpire.Land
                     ZoneType.Industrial => new Color(0.75f, 0.64f, 0.42f),
                     _ => Color.gray
                 };
-            boundaryPadRenderer.material.color = tint;
+            _mpb ??= new MaterialPropertyBlock();
+            boundaryPadRenderer.GetPropertyBlock(_mpb);
+            _mpb.SetColor(BaseColorId, tint);
+            _mpb.SetColor(ColorId, tint);
+            boundaryPadRenderer.SetPropertyBlock(_mpb);
         }
     }
 }
