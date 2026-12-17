@@ -25,6 +25,7 @@ namespace CivilEmpire.UI
         private readonly Action<string> _setBanner;
         private readonly Action _closeDrawer;
         private readonly Action<LandPlot> _enterConstructionMode;
+        private readonly Action<LandPlot> _openArchStudio;
         private readonly Action _rebuildRequested;
 
         // Marketplace query state
@@ -43,7 +44,8 @@ namespace CivilEmpire.UI
             Action<string> setBanner,
             Action closeDrawer,
             Action<LandPlot> enterConstructionMode,
-            Action rebuildRequested)
+            Action rebuildRequested,
+            Action<LandPlot> openArchStudio = null)
         {
             _land = land;
             _economy = economy;
@@ -54,6 +56,7 @@ namespace CivilEmpire.UI
             _closeDrawer = closeDrawer;
             _enterConstructionMode = enterConstructionMode;
             _rebuildRequested = rebuildRequested;
+            _openArchStudio = openArchStudio;
         }
 
         public void BuildMarketplaceTab(Transform contentRoot, Text headerText)
@@ -213,6 +216,8 @@ namespace CivilEmpire.UI
                         AddDetailBtn(detailCol, "ViewCertBtn", $"VIEW OWNERSHIP CERTIFICATE ({sel.Certificate.certificateNumber})",
                             new Color(0.16f, 0.46f, 0.70f), () => _modals.OpenCertificate(sel.Certificate));
                     }
+                    AddDetailBtn(detailCol, "DesignStudioBtn", "2D / 3D ARCHITECTURE DESIGN EDITOR",
+                        new Color(0.18f, 0.44f, 0.68f), () => _openArchStudio?.Invoke(sel));
                     AddDetailBtn(detailCol, "EnterConstructBtn", "ENTER CONSTRUCTION MODE ON THIS PLOT",
                         new Color(0.80f, 0.44f, 0.10f), () => _enterConstructionMode?.Invoke(sel));
                 }
@@ -317,7 +322,9 @@ namespace CivilEmpire.UI
                         UIBuilderHelper.CreateButton("CertBtn", btnRow, "CERTIFICATE / PDF", new Color(0.16f, 0.46f, 0.70f),
                             () => _modals.OpenCertificate(p.Certificate), 13);
                     }
-                    UIBuilderHelper.CreateButton("BuildBtn", btnRow, "CONSTRUCTION MODE", new Color(0.80f, 0.44f, 0.10f),
+                    UIBuilderHelper.CreateButton("ArchBtn", btnRow, "2D/3D DESIGN", new Color(0.22f, 0.38f, 0.64f),
+                        () => _openArchStudio?.Invoke(p), 13);
+                    UIBuilderHelper.CreateButton("BuildBtn", btnRow, "BUILD", new Color(0.80f, 0.44f, 0.10f),
                         () => _enterConstructionMode?.Invoke(p), 13);
                     UIBuilderHelper.CreateButton("GoBtn", btnRow, "GO TO PLOT", new Color(0.20f, 0.50f, 0.36f),
                         () => NavigatePlayerToPlot(p), 13);

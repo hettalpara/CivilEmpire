@@ -64,6 +64,26 @@ namespace CivilEmpire.Construction
             return Math.Round(zoneBase + bp.floors * 650.0, 2);
         }
 
+        public bool TryApproveApprovedDesign(LandPlot plot, ArchitecturalDesignDocument design, out string message)
+        {
+            if (design == null)
+            {
+                message = "Open the Architecture Editor and create a building design first.";
+                return false;
+            }
+            if (design.status != ArchDesignStatus.Approved)
+            {
+                message = $"Design '{design.buildingName}' is '{design.status}'. Only Approved designs are eligible for Construction Phase.";
+                return false;
+            }
+            if (plot != null && !string.Equals(design.ownedPlotId, plot.PlotId, StringComparison.OrdinalIgnoreCase))
+            {
+                message = $"Approved design belongs to plot '{design.ownedPlotId}', not '{plot.PlotId}'.";
+                return false;
+            }
+            return TryApprovePermit(plot, design.ToFloorPlanBlueprint(), out message);
+        }
+
         public bool TryApprovePermit(LandPlot plot, FloorPlanBlueprint bp, out string message)
         {
             message = string.Empty;

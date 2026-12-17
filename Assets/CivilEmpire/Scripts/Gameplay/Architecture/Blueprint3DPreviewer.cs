@@ -3,12 +3,22 @@ using UnityEngine;
 namespace CivilEmpire.Architecture
 {
     /// <summary>
-    /// Generates a real-time 3D holographic building preview inside a plot from any 2D FloorPlanBlueprint.
+    /// Generates real-time 3D building previews on a LandPlot from either a legacy FloorPlanBlueprint
+    /// or a full Phase 5 ArchitecturalDesignDocument.
     /// </summary>
     public sealed class Blueprint3DPreviewer : MonoBehaviour
     {
         private GameObject _previewRoot;
         private Material _holoMaterial;
+
+        public GameObject ActivePreviewRoot => _previewRoot;
+
+        public void ShowDesign(Transform plotRoot, ArchitecturalDesignDocument doc, bool addColliders = true)
+        {
+            ClearPreview();
+            if (plotRoot == null || doc == null) return;
+            _previewRoot = ProceduralBuildingBuilder.Build3DBuilding(doc, plotRoot, addColliders);
+        }
 
         public void ShowPreview(Transform plotRoot, FloorPlanBlueprint bp)
         {
@@ -89,7 +99,6 @@ namespace CivilEmpire.Architecture
             {
                 color = new Color(0.15f, 0.78f, 1.0f, 0.32f)
             };
-            // Enable URP transparency
             _holoMaterial.SetFloat("_Surface", 1f);
             _holoMaterial.SetFloat("_Blend", 0f);
             _holoMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);

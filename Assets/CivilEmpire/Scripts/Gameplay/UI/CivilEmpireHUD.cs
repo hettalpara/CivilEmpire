@@ -78,9 +78,10 @@ namespace CivilEmpire.UI
         private LandPlot _exploredPlot;
         private LandSystemModals _landModals;
         private LandMarketplacePanel _marketplacePanel;
+        private ArchitectureEditorStudio _archStudio;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
-        private readonly FloorPlanBlueprint _editorBlueprint = new();
+        private FloorPlanBlueprint _editorBlueprint = new();
         private string _selectedBankId = "apex_civic";
         private string _selectedSupplierId = "civic_depot";
         private bool _drawerOpen;
@@ -341,6 +342,19 @@ namespace CivilEmpire.UI
                 _ => { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); },
                 () => OpenDrawerTab(ConsoleTab.OwnedLand));
 
+            _archStudio = canvasGo.AddComponent<ArchitectureEditorStudio>();
+            _archStudio.Initialize(
+                canvas.transform,
+                _land,
+                _permits,
+                SetStatusBanner,
+                approvedDoc =>
+                {
+                    if (approvedDoc != null) _editorBlueprint = approvedDoc.ToFloorPlanBlueprint();
+                    RefreshTopBar();
+                    if (_drawerOpen) RebuildActiveTab();
+                });
+
             _marketplacePanel = new LandMarketplacePanel(
                 _land,
                 _economy,
@@ -350,7 +364,8 @@ namespace CivilEmpire.UI
                 SetStatusBanner,
                 () => { _drawerOpen = false; _drawerPanel.gameObject.SetActive(false); },
                 EnterConstructionModeForPlot,
-                RebuildActiveTab);
+                RebuildActiveTab,
+                plot => _archStudio?.TryOpenForPlot(plot, out _));
         }
 
         private void AddTabButton(Transform parent, string label, ConsoleTab tab)
@@ -632,6 +647,11 @@ namespace CivilEmpire.UI
                 }, 17);
             }
 
+            UIBuilderHelper.CreateButton("OpenArchBtn", right, "Open 2D/3D Architecture Studio", new Color(0.18f, 0.48f, 0.68f), () =>
+            {
+                _archStudio?.TryOpenForPlot(sel, out _);
+            }, 17);
+
             UIBuilderHelper.CreateButton("ApplyPermit", right, "Apply Government Building Permit", new Color(0.24f, 0.42f, 0.65f), () =>
             {
                 if (_permits != null)
@@ -732,6 +752,10 @@ namespace CivilEmpire.UI
                 $"Blueprint: {_editorBlueprint.blueprintId}\nZone: {_editorBlueprint.targetZone} | Stories: {_editorBlueprint.floors}\nValidation: {valMsg}\nTap grid tiles to cycle: Empty -> Floor -> Wall -> Door -> Window -> Column -> Stair",
                 16, valid ? new Color(0.65f, 0.95f, 0.72f) : new Color(1f, 0.58f, 0.52f));
 
+            UIBuilderHelper.CreateButton("OpenArchStudio", side, "Open Full 2D/3D Architecture Studio (Owned Plot)", new Color(0.16f, 0.56f, 0.36f), () =>
+            {
+                _archStudio?.TryOpenForPlot(_land != null ? _land.SelectedPlot : null, out _);
+            });
             UIBuilderHelper.CreateButton("AddFloor", side, "Increase Floors (+1)", new Color(0.24f, 0.42f, 0.60f), () =>
             {
                 _editorBlueprint.floors = Mathf.Min(10, _editorBlueprint.floors + 1);

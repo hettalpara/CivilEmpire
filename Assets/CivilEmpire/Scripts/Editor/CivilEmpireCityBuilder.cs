@@ -27,6 +27,8 @@ namespace CivilEmpire.Editor
         private const string CityTexDir = "Assets/CivilEmpire/Materials/City/Textures";
         private const string CityPrefabDir = "Assets/CivilEmpire/Prefabs/City";
         private const string LandPrefabDir = "Assets/CivilEmpire/Prefabs/Land";
+        private const string ArchPrefabDir = "Assets/CivilEmpire/Prefabs/Architecture";
+        private const string ArchResPrefabDir = "Assets/CivilEmpire/Resources/Architecture";
         private const string Phase1PrefabDir = "Assets/CivilEmpire/Prefabs/Phase1";
         private const string Phase1MatDir = "Assets/CivilEmpire/Materials/Phase1";
 
@@ -42,6 +44,8 @@ namespace CivilEmpire.Editor
             EnsureDir(CityTexDir);
             EnsureDir(CityPrefabDir);
             EnsureDir(LandPrefabDir);
+            EnsureDir(ArchPrefabDir);
+            EnsureDir(ArchResPrefabDir);
             EnsureDir(Phase1PrefabDir);
             EnsureDir(Phase1MatDir);
 
@@ -89,6 +93,13 @@ namespace CivilEmpire.Editor
                 ["MAT_SignPanelWhite"] = CreatePbrMaterial("MAT_Land_SignWhite", new Color(0.94f, 0.95f, 0.96f), null, 0.0f, 0.45f),
                 ["MAT_AsphaltApron"] = CreatePbrMaterial("MAT_Land_AsphaltApron", Color.white, texAsphalt, 0.0f, 0.20f),
                 ["MAT_FenceMesh"] = CreatePbrMaterial("MAT_Land_FenceMesh", new Color(0.42f, 0.46f, 0.50f), texMetal, 0.55f, 0.48f),
+                // Phase 5 Architecture Asset PBR Materials
+                ["MAT_ArchWood"] = CreatePbrMaterial("MAT_Arch_Wood", new Color(0.68f, 0.44f, 0.24f), texWood, 0.0f, 0.36f),
+                ["MAT_ArchFrame"] = CreatePbrMaterial("MAT_Arch_Frame", new Color(0.20f, 0.23f, 0.28f), null, 0.72f, 0.52f),
+                ["MAT_ArchHardware"] = CreatePbrMaterial("MAT_Arch_Hardware", new Color(0.88f, 0.72f, 0.26f), null, 0.90f, 0.75f),
+                ["MAT_ArchConcrete"] = CreatePbrMaterial("MAT_Arch_Concrete", new Color(0.72f, 0.72f, 0.70f), texConcrete, 0.0f, 0.22f),
+                ["MAT_ArchRoofTile"] = CreatePbrMaterial("MAT_Arch_RoofTile", new Color(0.56f, 0.22f, 0.16f), texBrick, 0.05f, 0.38f),
+                ["MAT_ArchTrim"] = CreatePbrMaterial("MAT_Arch_Trim", new Color(0.90f, 0.91f, 0.92f), null, 0.10f, 0.45f),
             };
 
             AssetDatabase.SaveAssets();
@@ -205,6 +216,20 @@ namespace CivilEmpire.Editor
                 new BoxSpec(new Vector3(0f, 0.045f, 0f), new Vector3(5.6f, 0.09f, 3.2f)));
             BuildLandPropPrefab("PFB_ConstructionBoundaryFence", "Assets/CivilEmpire/Models/Land/ConstructionBoundaryFence.fbx", pbrMap,
                 new BoxSpec(new Vector3(0f, 1.0f, 0f), new Vector3(4.0f, 2.0f, 0.30f)));
+
+            // Phase 5 Reusable Blender Architectural Prefabs (saved in both Prefabs/Architecture and Resources/Architecture)
+            BuildArchPrefabPair("PFB_ArchMainEntrance", "Assets/CivilEmpire/Models/Architecture/ArchMainEntrance.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.2f, 0f), new Vector3(1.8f, 2.4f, 0.35f)));
+            BuildArchPrefabPair("PFB_ArchInteriorDoor", "Assets/CivilEmpire/Models/Architecture/ArchInteriorDoor.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.08f, 0f), new Vector3(1.0f, 2.16f, 0.24f)));
+            BuildArchPrefabPair("PFB_ArchWindowUnit", "Assets/CivilEmpire/Models/Architecture/ArchWindowUnit.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.65f, 0f), new Vector3(1.6f, 1.3f, 0.28f)));
+            BuildArchPrefabPair("PFB_ArchStaircaseFlight", "Assets/CivilEmpire/Models/Architecture/ArchStaircaseFlight.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 1.6f, 0f), new Vector3(1.4f, 3.2f, 3.2f)));
+            BuildArchPrefabPair("PFB_ArchGableRoof", "Assets/CivilEmpire/Models/Architecture/ArchGableRoof.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.65f, 0f), new Vector3(4.0f, 1.3f, 4.0f)));
+            BuildArchPrefabPair("PFB_ArchBalconyRailing", "Assets/CivilEmpire/Models/Architecture/ArchBalconyRailing.fbx", pbrMap,
+                new BoxSpec(new Vector3(0f, 0.55f, 0f), new Vector3(4.0f, 1.15f, 1.4f)));
 
             // Construction Plot Base Prefab (22m x 22m Blender mesh + Markers, Fence, Entrance, Sale Board)
             BuildConstructionPlotBasePrefab(pbrMap);
@@ -836,6 +861,26 @@ namespace CivilEmpire.Editor
 
             string path = $"{LandPrefabDir}/{prefabName}.prefab";
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        private static GameObject BuildArchPrefabPair(string prefabName, string fbxPath, Dictionary<string, Material> pbrMap, BoxSpec colliderSpec)
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var root = new GameObject(prefabName);
+            if (fbx != null)
+            {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx, root.transform);
+                model.name = "Model";
+                RemapMaterials(model, pbrMap);
+            }
+            AddBoxCol(root, colliderSpec.Center, colliderSpec.Size);
+
+            string archPath = $"{ArchPrefabDir}/{prefabName}.prefab";
+            string resPath = $"{ArchResPrefabDir}/{prefabName}.prefab";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, archPath);
+            AssetDatabase.CopyAsset(archPath, resPath);
             Object.DestroyImmediate(root);
             return prefab;
         }

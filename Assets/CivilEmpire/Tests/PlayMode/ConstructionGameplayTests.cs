@@ -21,6 +21,12 @@ namespace CivilEmpire.Tests.PlayMode
         [UnityTest]
         public IEnumerator FullGameplayLoop_LandLoanMarketPermit10StagesAndSell_Succeeds()
         {
+            foreach (var rootGo in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                if (rootGo != null) Object.DestroyImmediate(rootGo);
+            }
+            yield return null;
+
             new LandRegistrySaveService().Delete();
             var host = new GameObject("TestBootstrap");
             var boot = host.AddComponent<CityWorldBootstrap>();
