@@ -55,7 +55,7 @@ namespace CivilEmpire.Construction
         private float _machineryMultiplier = 1.0f;
         private readonly bool[] _completedStages = new bool[10];
 
-        public LandPlot Plot => _plot;
+        public LandPlot Plot => _plot != null ? _plot : (_plot = GetComponent<LandPlot>());
         public FloorPlanBlueprint ActiveBlueprint => _activeBlueprint;
         public ArchitecturalDesignDocument ActiveDesign => _activeDesign;
         public ConstructionProjectMetadata ProjectMetadata { get; private set; }
@@ -495,6 +495,78 @@ namespace CivilEmpire.Construction
             }
             RebuildRealTimeVisuals();
             EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, IsConstructionComplete));
+        }
+
+        /// <summary>
+        /// Phase 11D cooperative construction authoritative visual sync:
+        /// applies server-confirmed 11-task stage index (0..10), progress, pause state, and completion
+        /// onto ProgressiveConstructionVisualizer without disturbing offline single-player ConstructionSites.
+        /// </summary>
+        public void ApplyAuthoritativeCoopProgress(int coopStageIndex0To10, float stageProgress01, bool paused, bool completed)
+        {
+            if (_plot == null) _plot = GetComponent<LandPlot>();
+            if (!HasStarted && _activeBlueprint == null)
+            {
+                _activeBlueprint = new FloorPlanBlueprint();
+                _activeBlueprint.GenerateStarterLayout(_plot != null ? _plot.Zone : ZoneType.Residential, 2);
+                _activeDesign = ProgressiveConstructionVisualizer.ResolveDesign(null, _activeBlueprint, _plot != null ? _plot.PlotId : "COOP");
+                HasStarted = true;
+            }
+            if (_structureRoot == null)
+            {
+                _structureRoot = new GameObject("ConstructedBuilding");
+                _structureRoot.transform.SetParent(transform, false);
+            }
+
+            // Map 11 coop stages (0..10) onto ConstructionLifecycleStage (0..9) cleanly:
+            // Coop 0..2 -> Stage 0..2 (SitePrep, Excavation, Foundation)
+            // Coop 3..4 -> Stage 3 (StructuralFramework: Reinforcement 0..0.5, Columns/Beams 0.5..1.0)
+            // Coop 5..10 -> Stage 4..9 (Brickwork, Roofing, MEP, Plastering, Finishing, Inspection)
+            int mappedIdx;
+            float mappedProg = Mathf.Clamp01(stageProgress01);
+            if (coopStageIndex0To10 <= 2)
+            {
+                mappedIdx = coopStageIndex0To10;
+            }
+            else if (coopStageIndex0To10 == 3)
+            {
+                mappedIdx = 3;
+                mappedProg = mappedProg * 0.5f;
+            }
+            else if (coopStageIndex0To10 == 4)
+            {
+                mappedIdx = 3;
+                mappedProg = 0.5f + mappedProg * 0.5f;
+            }
+            else
+            {
+                mappedIdx = Mathf.Clamp(coopStageIndex0To10 - 1, 4, 9);
+            }
+
+            CurrentLifecycleStage = (ConstructionLifecycleStage)mappedIdx;
+            for (int i = 0; i < 10; i++) _completedStages[i] = i < mappedIdx;
+            StageProgress01 = mappedProg;
+            IsPaused = paused;
+            IsConstructionComplete = completed;
+
+            if (ProjectMetadata != null)
+            {
+                ProjectMetadata.isPaused = paused;
+                ProjectMetadata.status = completed ? ConstructionProjectStatus.Completed : (paused ? ConstructionProjectStatus.Paused : ConstructionProjectStatus.Active);
+                ProjectMetadata.completionPercentage = TotalCompletion01 * 100f;
+            }
+
+            if (completed)
+            {
+                for (int i = 0; i < 10; i++) _completedStages[i] = true;
+                StageProgress01 = 1f;
+            }
+
+            RebuildRealTimeVisuals();
+            if (_plot != null)
+            {
+                EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, IsConstructionComplete));
+            }
         }
 
         private bool IsBlockedByInspection(out string gateMessage)

@@ -1,20 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using CivilEmpire.Construction;
 using CivilEmpire.Core;
 using CivilEmpire.Economy;
 using CivilEmpire.Land;
+using CivilEmpire.Market;
 using CivilEmpire.Multiplayer;
 using CivilEmpire.Network;
+using CivilEmpire.Vehicles;
+using CivilEmpire.Workers;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace CivilEmpire.UI
 {
     /// <summary>
-    /// Phase 11A Multiplayer Foundation & Authentication UI embedded inside CivilEmpireHUD.
-    /// Provides Online Home (+ Co-op Contracts), Auth & Profile, Session Browser (Public/Private Rooms & Presence),
-    /// and Multiplayer Provider/Bandwidth Settings without altering single-player HUD tabs.
+    /// Phase 11A-11D Multiplayer Dashboard embedded inside CivilEmpireHUD.
+    /// Provides Online Home, Auth & Profile, Session Browser, Co-op Projects (Phase 11D), and Settings.
     /// </summary>
     public sealed class MultiplayerSessionPanel
     {
@@ -23,6 +26,8 @@ namespace CivilEmpire.UI
             OnlineHome,
             AuthProfile,
             SessionBrowser,
+            CoopProjects,
+            PlayerTrading,
             MultiSettings
         }
 
@@ -31,6 +36,10 @@ namespace CivilEmpire.UI
         private readonly BackendApiClient _api;
         private readonly PlayerEconomyManager _economy;
         private readonly LandManager _land;
+        private readonly CoopConstructionManager _coop;
+        private readonly CoopProjectDashboardView _coopView;
+        private readonly PlayerTradingService _trading;
+        private readonly PlayerTradingDashboardView _tradingView;
         private readonly Action<string> _setBanner;
         private readonly Action _rebuildParent;
 
@@ -53,6 +62,8 @@ namespace CivilEmpire.UI
         private string _serverUrlDraft = "http://127.0.0.1:4000/api/v1";
 
         public MultiSubTab ActiveSubTab => _subTab;
+        public CoopProjectDashboardView CoopView => _coopView;
+        public PlayerTradingDashboardView TradingView => _tradingView;
 
         public MultiplayerSessionPanel(
             MultiplayerManager mp,
@@ -61,15 +72,35 @@ namespace CivilEmpire.UI
             PlayerEconomyManager economy,
             LandManager land,
             Action<string> setBanner,
-            Action rebuildParent)
+            Action rebuildParent,
+            CoopConstructionManager coop = null,
+            PlayerTradingService trading = null)
         {
             _mp = mp;
             _auth = auth;
             _api = api;
             _economy = economy;
             _land = land;
+            _coop = coop ?? UnityEngine.Object.FindAnyObjectByType<CoopConstructionManager>();
+            _trading = trading ?? UnityEngine.Object.FindAnyObjectByType<PlayerTradingService>();
             _setBanner = setBanner;
             _rebuildParent = rebuildParent;
+            var marketMgr = UnityEngine.Object.FindAnyObjectByType<MaterialsMarketManager>();
+            var fleetMgr = UnityEngine.Object.FindAnyObjectByType<VehicleFleetManager>();
+            _coopView = new CoopProjectDashboardView(
+                _coop,
+                _land,
+                marketMgr,
+                fleetMgr,
+                UnityEngine.Object.FindAnyObjectByType<OnlineJobsMarketplaceService>(),
+                _setBanner,
+                _rebuildParent);
+            _tradingView = new PlayerTradingDashboardView(
+                _trading,
+                marketMgr,
+                fleetMgr,
+                _setBanner,
+                _rebuildParent);
 
             if (_auth != null && _auth.CurrentProfile != null)
             {
@@ -118,6 +149,9 @@ namespace CivilEmpire.UI
             AddSubBtn(strip, "Online Home", MultiSubTab.OnlineHome);
             AddSubBtn(strip, "Auth & Profile", MultiSubTab.AuthProfile);
             AddSubBtn(strip, $"Sessions ({_mp.BrowserRooms.Count})", MultiSubTab.SessionBrowser);
+            int coopCount = _coop != null ? _coop.Projects.Count : 0;
+            AddSubBtn(strip, $"Co-op Projects ({coopCount})", MultiSubTab.CoopProjects);
+            AddSubBtn(strip, "Trading & Rentals", MultiSubTab.PlayerTrading);
             AddSubBtn(strip, "Multi Settings", MultiSubTab.MultiSettings);
 
             // Status strip
@@ -146,6 +180,12 @@ namespace CivilEmpire.UI
                     break;
                 case MultiSubTab.SessionBrowser:
                     BuildSessionBrowser(body);
+                    break;
+                case MultiSubTab.CoopProjects:
+                    _coopView?.BuildCoopUI(body);
+                    break;
+                case MultiSubTab.PlayerTrading:
+                    _tradingView?.BuildTradingUI(body);
                     break;
                 case MultiSubTab.MultiSettings:
                     BuildMultiSettings(body);

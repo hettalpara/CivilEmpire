@@ -53,6 +53,7 @@ namespace CivilEmpire.World
             EnsureSingleton<WorkerManager>("GameSystems");
             EnsureSingleton<PermitInspectionManager>("GameSystems");
             EnsureSingleton<ConstructionProjectManager>("GameSystems");
+            EnsureSingleton<CoopConstructionManager>("GameSystems");
             EnsureSingleton<PropertyPortfolioManager>("GameSystems");
             EnsureSingleton<VehicleFleetManager>("GameSystems");
             EnsureSingleton<BackendApiClient>("GameSystems");
@@ -60,6 +61,7 @@ namespace CivilEmpire.World
             EnsureSingleton<MultiplayerManager>("GameSystems");
             EnsureSingleton<NetworkPlayerSyncController>("GameSystems");
             EnsureSingleton<OnlineJobsMarketplaceService>("GameSystems");
+            EnsureSingleton<PlayerTradingService>("GameSystems");
             EnsureSingleton<RewardedAdsService>("GameSystems");
             EnsureSingleton<GameSessionCoordinator>("GameSystems");
             EnsureSingleton<CivilEmpireHUD>("GameUI");

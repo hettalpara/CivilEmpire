@@ -6,22 +6,33 @@ import { GameController } from './controllers/game.controller';
 import {
   AntiCheatEventEntity,
   ContractEntity,
+  CoopConstructionProjectEntity,
+  CoopConstructionTaskEntity,
+  CoopProjectMemberEntity,
   EmployerJobPostingEntity,
   EmploymentContractEntity,
   EmploymentWorkRecordEntity,
+  EquipmentRentalBookingEntity,
+  EquipmentRentalListingEntity,
   InventoryEntity,
   JobBidApplicationEntity,
   LandPlotEntity,
   LoanEntity,
+  MarketplaceReviewEntity,
   OnlineWorkerProfileEntity,
   OwnershipCertificateEntity,
   PlayerEntity,
+  PlayerMaterialListingEntity,
+  PlayerOwnedEquipmentEntity,
+  PlayerTradeTransactionEntity,
   TransactionRecordEntity,
 } from './database/entities';
+import { CoopConstructionService } from './services/coop-construction.service';
 import { EconomyService } from './services/economy.service';
 import { LabourMarketplaceService } from './services/labour-marketplace.service';
 import { MultiplayerGateway } from './services/multiplayer.gateway';
 import { MultiplayerSessionService } from './services/multiplayer-session.service';
+import { PlayerTradingService } from './services/player-trading.service';
 import { RedisCacheService } from './services/redis-cache.service';
 
 const dbImports =
@@ -44,8 +55,18 @@ const dbImports =
             JobBidApplicationEntity,
             EmploymentContractEntity,
             EmploymentWorkRecordEntity,
+            CoopConstructionProjectEntity,
+            CoopProjectMemberEntity,
+            CoopConstructionTaskEntity,
+            PlayerMaterialListingEntity,
+            PlayerTradeTransactionEntity,
+            PlayerOwnedEquipmentEntity,
+            EquipmentRentalListingEntity,
+            EquipmentRentalBookingEntity,
+            MarketplaceReviewEntity,
           ],
-          synchronize: true,
+          synchronize: process.env.TYPEORM_SYNCHRONIZE === 'true',
+          migrations: ['dist/database/migrations/*.js'],
         }),
         TypeOrmModule.forFeature([
           PlayerEntity,
@@ -61,6 +82,15 @@ const dbImports =
           JobBidApplicationEntity,
           EmploymentContractEntity,
           EmploymentWorkRecordEntity,
+          CoopConstructionProjectEntity,
+          CoopProjectMemberEntity,
+          CoopConstructionTaskEntity,
+          PlayerMaterialListingEntity,
+          PlayerTradeTransactionEntity,
+          PlayerOwnedEquipmentEntity,
+          EquipmentRentalListingEntity,
+          EquipmentRentalBookingEntity,
+          MarketplaceReviewEntity,
         ]),
       ]
     : [];
@@ -74,6 +104,14 @@ const dbImports =
     }),
   ],
   controllers: [GameController, AdminController],
-  providers: [RedisCacheService, EconomyService, MultiplayerSessionService, LabourMarketplaceService, MultiplayerGateway],
+  providers: [
+    RedisCacheService,
+    EconomyService,
+    MultiplayerSessionService,
+    LabourMarketplaceService,
+    CoopConstructionService,
+    PlayerTradingService,
+    MultiplayerGateway,
+  ],
 })
 export class AppModule {}

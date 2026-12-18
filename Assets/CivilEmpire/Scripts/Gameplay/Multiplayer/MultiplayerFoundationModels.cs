@@ -286,6 +286,7 @@ namespace CivilEmpire.Multiplayer
         void TryReconnect(Action<bool, string> onComplete);
         void SendHeartbeatAndSyncState(NetworkStateSnapshot snapshot, Action<bool> onAck = null);
         void SendTransformSync(RoomAvatarTransformDto transformDto);
+        void SendSocketCustomEvent(string eventName, string jsonPayload);
         void Tick(float deltaTime);
     }
 }

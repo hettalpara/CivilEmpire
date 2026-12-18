@@ -51,6 +51,14 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
     if (prof.activeRoomId) {
       this.server?.to(prof.activeRoomId).emit('player_reconnecting', { playerId, roomId: prof.activeRoomId });
     }
+    const coopIds = (client.data?.coopProjects as string[] | undefined) || [];
+    for (const pid of coopIds) {
+      this.server?.to(`coop:${pid}`).emit('coop_member_presence', {
+        projectId: pid,
+        playerId,
+        status: 'Reconnecting',
+      });
+    }
   }
 
   @SubscribeMessage('join_room')
@@ -193,6 +201,44 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
   broadcastWorkerAvailability(workerProfile: unknown) {
     if (this.server) {
       this.server.emit('worker_availability_changed', workerProfile);
+    }
+  }
+
+  @SubscribeMessage('subscribe_coop_project')
+  handleSubscribeCoop(@ConnectedSocket() client: Socket, @MessageBody() payload: { projectId: string }) {
+    const playerId = client.data?.playerId as string | undefined;
+    const projectId = payload?.projectId;
+    if (!playerId || !projectId) return { subscribed: false };
+    client.join(`coop:${projectId}`);
+    const list = (client.data.coopProjects as string[] | undefined) || [];
+    if (!list.includes(projectId)) list.push(projectId);
+    client.data.coopProjects = list;
+    return { subscribed: true, projectId };
+  }
+
+  broadcastCoopProjectEvent(
+    projectId: string,
+    eventName: string,
+    payload: unknown,
+    memberPlayerIds?: string[],
+  ) {
+    if (!this.server || !projectId) return;
+    this.server.to(`coop:${projectId}`).emit(eventName, payload);
+    if (Array.isArray(memberPlayerIds)) {
+      for (const pid of memberPlayerIds) {
+        this.server.to(`player:${pid}`).emit(eventName, payload);
+      }
+    }
+  }
+
+  broadcastTradingEvent(eventName: string, payload: unknown, targetPlayerIds?: string[]) {
+    if (!this.server) return;
+    if (Array.isArray(targetPlayerIds) && targetPlayerIds.length > 0) {
+      for (const pid of targetPlayerIds) {
+        if (pid) this.server.to(`player:${pid}`).emit(eventName, payload);
+      }
+    } else {
+      this.server.emit(eventName, payload);
     }
   }
 }

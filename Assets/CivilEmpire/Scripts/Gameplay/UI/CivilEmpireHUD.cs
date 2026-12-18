@@ -57,6 +57,8 @@ namespace CivilEmpire.UI
         private VehicleFleetManager _vehicles;
         private MultiplayerManager _multiplayer;
         private OnlineJobsMarketplaceService _onlineJobs;
+        private CoopConstructionManager _coopConstruction;
+        private PlayerTradingService _playerTrading;
         private RewardedAdsService _ads;
         private GraphicsQualityService _quality;
         private GameSessionCoordinator _session;
@@ -124,6 +126,10 @@ namespace CivilEmpire.UI
             EventBus.Subscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
             EventBus.Subscribe<OnlineHiringUpdatedEvent>(OnOnlineHiringUpdated);
             EventBus.Subscribe<OnlineHiringNotificationEvent>(OnOnlineHiringNotification);
+            EventBus.Subscribe<CoopProjectUpdatedEvent>(OnCoopProjectUpdated);
+            EventBus.Subscribe<CoopProjectActivityEvent>(OnCoopProjectActivity);
+            EventBus.Subscribe<PlayerTradingUpdatedEvent>(OnPlayerTradingUpdated);
+            EventBus.Subscribe<PlayerTradingNotificationEvent>(OnPlayerTradingNotification);
             EventBus.Subscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Subscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
             EventBus.Subscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
@@ -154,6 +160,10 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
             EventBus.Unsubscribe<OnlineHiringUpdatedEvent>(OnOnlineHiringUpdated);
             EventBus.Unsubscribe<OnlineHiringNotificationEvent>(OnOnlineHiringNotification);
+            EventBus.Unsubscribe<CoopProjectUpdatedEvent>(OnCoopProjectUpdated);
+            EventBus.Unsubscribe<CoopProjectActivityEvent>(OnCoopProjectActivity);
+            EventBus.Unsubscribe<PlayerTradingUpdatedEvent>(OnPlayerTradingUpdated);
+            EventBus.Unsubscribe<PlayerTradingNotificationEvent>(OnPlayerTradingNotification);
             EventBus.Unsubscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Unsubscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
             EventBus.Unsubscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
@@ -186,6 +196,10 @@ namespace CivilEmpire.UI
         private void OnWorkersUpdated(WorkersUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnOnlineHiringUpdated(OnlineHiringUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen && _activeTab == ConsoleTab.Workers) RebuildActiveTab(); }
         private void OnOnlineHiringNotification(OnlineHiringNotificationEvent e) { SetStatusBanner(e.Message); if (_drawerOpen && _activeTab == ConsoleTab.Workers) RebuildActiveTab(); }
+        private void OnCoopProjectUpdated(CoopProjectUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
+        private void OnCoopProjectActivity(CoopProjectActivityEvent e) { SetStatusBanner(e.Message); if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
+        private void OnPlayerTradingUpdated(PlayerTradingUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
+        private void OnPlayerTradingNotification(PlayerTradingNotificationEvent e) { SetStatusBanner(e.Message); if (_drawerOpen && _activeTab == ConsoleTab.Multiplayer) RebuildActiveTab(); }
         private void OnLoansUpdated(LoansUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnPermitOrInspectionUpdated(PermitOrInspectionChangedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
         private void OnInventoryUpdated(InventoryUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
@@ -214,6 +228,8 @@ namespace CivilEmpire.UI
             _vehicles = FindAnyObjectByType<VehicleFleetManager>();
             _multiplayer = FindAnyObjectByType<MultiplayerManager>();
             _onlineJobs = FindAnyObjectByType<OnlineJobsMarketplaceService>();
+            _coopConstruction = FindAnyObjectByType<CoopConstructionManager>();
+            _playerTrading = FindAnyObjectByType<PlayerTradingService>();
             _ads = FindAnyObjectByType<RewardedAdsService>();
             _quality = FindAnyObjectByType<GraphicsQualityService>();
             _session = FindAnyObjectByType<GameSessionCoordinator>();
@@ -459,7 +475,9 @@ namespace CivilEmpire.UI
                 _economy,
                 _land,
                 SetStatusBanner,
-                RebuildActiveTab);
+                RebuildActiveTab,
+                _coopConstruction,
+                _playerTrading);
 
             _marketplacePanel = new LandMarketplacePanel(
                 _land,

@@ -382,6 +382,14 @@ namespace CivilEmpire.Multiplayer
             }
         }
 
+        public void SendSocketCustomEvent(string eventName, string jsonPayload)
+        {
+            if (_socket.IsTransportOpen && !string.IsNullOrEmpty(eventName))
+            {
+                _socket.Emit(eventName, string.IsNullOrEmpty(jsonPayload) ? "{}" : jsonPayload);
+            }
+        }
+
         public void Tick(float deltaTime)
         {
             _socket.DrainMainThread();
@@ -866,6 +874,12 @@ namespace CivilEmpire.Multiplayer
             Telemetry.bytesSent += 120;
         }
 
+        public void SendSocketCustomEvent(string eventName, string jsonPayload)
+        {
+            if (!string.IsNullOrEmpty(eventName))
+                OnCustomSocketEvent?.Invoke(eventName, jsonPayload ?? "{}");
+        }
+
         public void SimulatePeerJoin(RoomMemberPresence peer)
         {
             if (peer == null || ActiveRoom == null) return;
@@ -986,6 +1000,8 @@ namespace CivilEmpire.Multiplayer
             => onAck?.Invoke(false);
 
         public void SendTransformSync(RoomAvatarTransformDto dto) { }
+
+        public void SendSocketCustomEvent(string eventName, string jsonPayload) { }
 
         public void Tick(float deltaTime) { }
     }

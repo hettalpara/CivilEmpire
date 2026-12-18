@@ -543,6 +543,203 @@ export class EconomyService {
     return { transactionId: txId, employerBalance: employer.cashBalance, workerBalance: worker.cashBalance };
   }
 
+  async getPlayerInventorySnapshot(playerId: string): Promise<Record<string, number>> {
+    if (this.useDb && this.invRepo) {
+      const rows = await this.invRepo.find({ where: { playerId } });
+      const out: Record<string, number> = {};
+      for (const r of rows) out[r.materialType] = Math.max(0, r.quantity);
+      return out;
+    }
+    const map = this.memInventory.get(playerId);
+    const out: Record<string, number> = {};
+    if (map) {
+      for (const [k, v] of map.entries()) out[k] = Math.max(0, v);
+    }
+    return out;
+  }
+
+  async getPlayerMaterialQty(playerId: string, materialType: string): Promise<number> {
+    if (this.useDb && this.invRepo) {
+      const row = await this.invRepo.findOne({ where: { playerId, materialType } });
+      return row ? Math.max(0, row.quantity) : 0;
+    }
+    return Math.max(0, this.memInventory.get(playerId)?.get(materialType) || 0);
+  }
+
+  async adjustPlayerInventory(playerId: string, materialType: string, delta: number): Promise<number> {
+    if (!Number.isFinite(delta) || delta === 0) {
+      return this.getPlayerMaterialQty(playerId, materialType);
+    }
+    if (this.useDb && this.invRepo) {
+      let row = await this.invRepo.findOne({ where: { playerId, materialType } });
+      if (!row) row = this.invRepo.create({ playerId, materialType, quantity: 0 });
+      const next = row.quantity + Math.trunc(delta);
+      if (next < 0) throw new BadRequestException(`Insufficient inventory of ${materialType}.`);
+      row.quantity = next;
+      await this.invRepo.save(row);
+      return row.quantity;
+    }
+
+    let map = this.memInventory.get(playerId);
+    if (!map) {
+      map = new Map<string, number>();
+      this.memInventory.set(playerId, map);
+    }
+    const curr = map.get(materialType) || 0;
+    const next = curr + Math.trunc(delta);
+    if (next < 0) throw new BadRequestException(`Insufficient inventory of ${materialType} (${curr} < ${Math.abs(delta)}).`);
+    map.set(materialType, next);
+    return next;
+  }
+
+  async executeAtomicPlayerTransfer(params: {
+    payerId: string;
+    recipientId: string;
+    debitAmount: number;
+    creditAmount: number;
+    plotId?: string;
+    reason: string;
+    idempotencyKey?: string;
+    simulateFailAfterDebit?: boolean;
+  }): Promise<{ transactionId: string; payerBalance: number; recipientBalance: number }> {
+    const cleanDebit = Math.round(Number(params.debitAmount) * 100) / 100;
+    const cleanCredit = Math.round(Number(params.creditAmount) * 100) / 100;
+    if (!Number.isFinite(cleanDebit) || cleanDebit <= 0 || !Number.isFinite(cleanCredit) || cleanCredit < 0) {
+      throw new BadRequestException('Invalid transfer amounts.');
+    }
+    if (params.payerId === params.recipientId) {
+      throw new BadRequestException('Cannot execute self-transfer.');
+    }
+    if (params.idempotencyKey && !(await this.redis.checkIdempotency(`ptrans:${params.idempotencyKey}`))) {
+      throw new BadRequestException('Duplicate financial transaction blocked.');
+    }
+
+    const txId = `TRD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const payer = await mgr.findOne(PlayerEntity, { where: { id: params.payerId }, lock: { mode: 'pessimistic_write' } });
+        const recip = await mgr.findOne(PlayerEntity, { where: { id: params.recipientId }, lock: { mode: 'pessimistic_write' } });
+        if (!payer || !recip) throw new BadRequestException('Player account missing.');
+        if (payer.isFrozen || recip.isFrozen) throw new ForbiddenException('Account frozen.');
+        if (payer.cashBalance < cleanDebit) throw new BadRequestException('Insufficient buyer/renter funds.');
+
+        payer.cashBalance = Math.round((payer.cashBalance - cleanDebit) * 100) / 100;
+        if (params.simulateFailAfterDebit) {
+          throw new BadRequestException('Simulated failure triggering atomic rollback.');
+        }
+        recip.cashBalance = Math.round((recip.cashBalance + cleanCredit) * 100) / 100;
+        await mgr.save([payer, recip]);
+
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: `${txId}-D`,
+          playerId: payer.id,
+          type: 'DEBIT',
+          amount: cleanDebit,
+          balanceAfter: payer.cashBalance,
+          reason: params.reason,
+          plotId: params.plotId || null,
+          idempotencyKey: params.idempotencyKey || null,
+        }));
+        if (cleanCredit > 0) {
+          await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+            transactionId: `${txId}-C`,
+            playerId: recip.id,
+            type: 'CREDIT',
+            amount: cleanCredit,
+            balanceAfter: recip.cashBalance,
+            reason: params.reason,
+            plotId: params.plotId || null,
+            idempotencyKey: params.idempotencyKey ? `${params.idempotencyKey}-C` : null,
+          }));
+        }
+        return { transactionId: txId, payerBalance: payer.cashBalance, recipientBalance: recip.cashBalance };
+      });
+    }
+
+    const payer = await this.getPlayer(params.payerId);
+    const recip = await this.getPlayer(params.recipientId);
+    if (payer.cashBalance < cleanDebit) throw new BadRequestException('Insufficient funds.');
+
+    const prevPayerBal = payer.cashBalance;
+    const prevRecipBal = recip.cashBalance;
+    try {
+      payer.cashBalance = Math.round((payer.cashBalance - cleanDebit) * 100) / 100;
+      if (params.simulateFailAfterDebit) {
+        throw new BadRequestException('Simulated failure triggering atomic rollback.');
+      }
+      recip.cashBalance = Math.round((recip.cashBalance + cleanCredit) * 100) / 100;
+      const now = new Date();
+      this.memTransactions.push({
+        transactionId: `${txId}-D`,
+        playerId: payer.id,
+        type: 'DEBIT',
+        amount: cleanDebit,
+        balanceAfter: payer.cashBalance,
+        reason: params.reason,
+        plotId: params.plotId || null,
+        idempotencyKey: params.idempotencyKey || null,
+        createdAt: now,
+      });
+      if (cleanCredit > 0) {
+        this.memTransactions.push({
+          transactionId: `${txId}-C`,
+          playerId: recip.id,
+          type: 'CREDIT',
+          amount: cleanCredit,
+          balanceAfter: recip.cashBalance,
+          reason: params.reason,
+          plotId: params.plotId || null,
+          idempotencyKey: params.idempotencyKey ? `${params.idempotencyKey}-C` : null,
+          createdAt: now,
+        });
+      }
+      return { transactionId: txId, payerBalance: payer.cashBalance, recipientBalance: recip.cashBalance };
+    } catch (err) {
+      // Explicit in-memory atomic rollback on failure
+      payer.cashBalance = prevPayerBal;
+      recip.cashBalance = prevRecipBal;
+      throw err;
+    }
+  }
+
+  async debitPlayerDirect(playerId: string, amount: number, reason: string, idempotencyKey?: string): Promise<number> {
+    const clean = Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(clean) || clean <= 0) throw new BadRequestException('Invalid debit amount.');
+    if (idempotencyKey && !(await this.redis.checkIdempotency(`pdeb:${idempotencyKey}`))) {
+      throw new BadRequestException('Duplicate transaction blocked.');
+    }
+    const player = await this.getPlayer(playerId);
+    if (player.cashBalance < clean) throw new BadRequestException('Insufficient funds.');
+    player.cashBalance = Math.round((player.cashBalance - clean) * 100) / 100;
+    const txId = `EQ-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.useDb && this.playerRepo && this.txRepo) {
+      await this.playerRepo.save(player);
+      await this.txRepo.save(this.txRepo.create({
+        transactionId: txId,
+        playerId: player.id,
+        type: 'DEBIT',
+        amount: clean,
+        balanceAfter: player.cashBalance,
+        reason,
+        plotId: null,
+        idempotencyKey: idempotencyKey || null,
+      }));
+    } else {
+      this.memTransactions.push({
+        transactionId: txId,
+        playerId: player.id,
+        type: 'DEBIT',
+        amount: clean,
+        balanceAfter: player.cashBalance,
+        reason,
+        plotId: null,
+        idempotencyKey: idempotencyKey || null,
+        createdAt: new Date(),
+      });
+    }
+    return player.cashBalance;
+  }
+
   async listAntiCheatEvents(): Promise<AntiCheatEventEntity[]> {
     if (this.useDb && this.antiCheatRepo) {
       return this.antiCheatRepo.find({ order: { createdAt: 'DESC' }, take: 50 });

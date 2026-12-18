@@ -31,6 +31,26 @@ export const BASE_MATERIAL_PRICES: Record<string, number> = {
   Concrete: 85,
 };
 
+export interface EquipmentCatalogSpec {
+  equipmentType: string;
+  displayName: string;
+  purchasePrice: number;
+  baseDailyRental: number;
+}
+
+export const EQUIPMENT_CATALOG: Record<string, EquipmentCatalogSpec> = {
+  Excavator: { equipmentType: 'Excavator', displayName: 'CAT-320 Excavator', purchasePrice: 38000, baseDailyRental: 950 },
+  Bulldozer: { equipmentType: 'Bulldozer', displayName: 'CAT D6 Site Bulldozer', purchasePrice: 42000, baseDailyRental: 1050 },
+  TowerCrane: { equipmentType: 'TowerCrane', displayName: 'Liebherr SkyCrane 180', purchasePrice: 82000, baseDailyRental: 2050 },
+  ConcreteMixer: { equipmentType: 'ConcreteMixer', displayName: 'Titan 6x4 Concrete Mixer', purchasePrice: 44000, baseDailyRental: 1100 },
+  DumpTruck: { equipmentType: 'DumpTruck', displayName: 'HaulMaster Dump Truck', purchasePrice: 34000, baseDailyRental: 850 },
+  Forklift: { equipmentType: 'Forklift', displayName: 'YardLift 3T Forklift', purchasePrice: 24000, baseDailyRental: 600 },
+  RoadRoller: { equipmentType: 'RoadRoller', displayName: 'CompacPro 10T Road Roller', purchasePrice: 46000, baseDailyRental: 1150 },
+  WaterTanker: { equipmentType: 'WaterTanker', displayName: 'AquaBowser 12KL Water Tanker', purchasePrice: 36000, baseDailyRental: 900 },
+  ScaffoldingRig: { equipmentType: 'ScaffoldingRig', displayName: 'MultiTier Steel Scaffolding Rig', purchasePrice: 9500, baseDailyRental: 240 },
+  Generator: { equipmentType: 'Generator', displayName: 'PowerCore 65kVA Site Generator', purchasePrice: 14500, baseDailyRental: 360 },
+};
+
 export function calculateMonthlyEmi(principal: number, annualRatePercent: number, months: number): number {
   if (principal <= 0 || months <= 0) return 0;
   if (annualRatePercent <= 0) return Math.round((principal / months) * 100) / 100;

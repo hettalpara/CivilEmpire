@@ -197,6 +197,14 @@ namespace CivilEmpire.Network
             StartCoroutine(SendRequestCoroutine(endpoint, "POST", json, idem, callback));
         }
 
+        public void PostActionWithIdempotency(string endpoint, object payload, string idempotencyKey, Action<bool, string> callback = null)
+        {
+            if (!isActiveAndEnabled) return;
+            string json = payload is string s ? s : JsonUtility.ToJson(payload);
+            string idem = string.IsNullOrEmpty(idempotencyKey) ? Guid.NewGuid().ToString("N") : idempotencyKey;
+            StartCoroutine(SendRequestCoroutine(endpoint, "POST", json, idem, callback));
+        }
+
         public void PatchJson(string endpoint, object payload, Action<bool, string> callback = null)
         {
             if (!isActiveAndEnabled) return;

@@ -573,3 +573,423 @@ export class EmploymentWorkRecordEntity {
   @CreateDateColumn()
   loggedAt: Date;
 }
+
+@Entity('coop_projects')
+export class CoopConstructionProjectEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  plotId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'varchar', length: 120 })
+  projectName: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'Residential' })
+  buildingType: string;
+
+  @Column({ type: 'int', default: 2 })
+  floors: number;
+
+  @Column({ type: 'int', default: 0 })
+  currentStageIndex: number;
+
+  @Column({ type: 'varchar', length: 48, default: 'Site preparation' })
+  currentStageName: string;
+
+  @Column({ type: 'double precision', default: 0 })
+  stageProgress01: number;
+
+  @Column({ type: 'boolean', default: false })
+  isPaused: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  isCompleted: boolean;
+
+  @Column({ type: 'int', default: 1 })
+  seqTick: number;
+
+  @Column({ type: 'text', default: '{}' })
+  sharedMaterialsJson: string;
+
+  @Column({ type: 'text', default: '[]' })
+  equipmentReservationsJson: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('coop_project_members')
+export class CoopProjectMemberEntity {
+  @PrimaryColumn({ type: 'varchar', length: 96 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  username: string;
+
+  @Column({ type: 'varchar', length: 48, default: 'CivilEngineer' })
+  profession: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'Worker' })
+  role: 'Owner' | 'ProjectManager' | 'Engineer' | 'SiteSupervisor' | 'Contractor' | 'Worker';
+
+  @Column({ type: 'varchar', length: 160, default: 'General construction support' })
+  responsibility: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Active' })
+  status: 'Invited' | 'Active' | 'Left' | 'Reconnecting';
+
+  @CreateDateColumn()
+  joinedAt: Date;
+
+  @UpdateDateColumn()
+  lastActiveAt: Date;
+}
+
+@Entity('coop_construction_tasks')
+export class CoopConstructionTaskEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  taskId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'int' })
+  stageIndex: number;
+
+  @Column({ type: 'varchar', length: 64 })
+  stageName: string;
+
+  @Column({ type: 'varchar', length: 120 })
+  title: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  requiredProfession: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  assignedPlayerId: string | null;
+
+  @Column({ type: 'varchar', length: 96, nullable: true })
+  assignedPlayerName: string | null;
+
+  @Column({ type: 'varchar', length: 24, default: 'Pending' })
+  status: 'Pending' | 'InProgress' | 'Completed' | 'Blocked';
+
+  @Column({ type: 'double precision', default: 0 })
+  progress01: number;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  startedAtUtc: string | null;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  completedAtUtc: string | null;
+
+  @Column({ type: 'text', default: '[]' })
+  workRecordsJson: string;
+
+  @Column({ type: 'int', default: 1 })
+  seqTick: number;
+}
+
+@Entity('player_material_listings')
+export class PlayerMaterialListingEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  listingId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  sellerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  sellerName: string;
+
+  @Column({ type: 'varchar', length: 32 })
+  materialType: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Standard' })
+  qualityGrade: 'Economy' | 'Standard' | 'Premium';
+
+  @Column({ type: 'int' })
+  initialQuantity: number;
+
+  @Column({ type: 'int' })
+  availableQuantity: number;
+
+  @Column({ type: 'int', default: 0 })
+  reservedQuantity: number;
+
+  @Column({ type: 'double precision' })
+  unitPrice: number;
+
+  @Column({ type: 'varchar', length: 120, default: 'Central Civic Depot' })
+  location: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Active' })
+  status: 'Active' | 'Paused' | 'SoldOut' | 'Cancelled';
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('player_trade_transactions')
+export class PlayerTradeTransactionEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  transactionId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  listingId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  sellerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  sellerName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  buyerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  buyerName: string;
+
+  @Column({ type: 'varchar', length: 32 })
+  materialType: string;
+
+  @Column({ type: 'varchar', length: 24 })
+  qualityGrade: string;
+
+  @Column({ type: 'int' })
+  quantity: number;
+
+  @Column({ type: 'double precision' })
+  unitPrice: number;
+
+  @Column({ type: 'double precision' })
+  subtotal: number;
+
+  @Column({ type: 'double precision' })
+  taxAmount: number;
+
+  @Column({ type: 'double precision' })
+  platformFee: number;
+
+  @Column({ type: 'double precision' })
+  totalBuyerCharged: number;
+
+  @Column({ type: 'double precision' })
+  netSellerPayout: number;
+
+  @Column({ type: 'varchar', length: 48, default: 'WAREHOUSE' })
+  targetPlotId: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'PendingDispatch' })
+  deliveryStatus: 'PendingDispatch' | 'Dispatched' | 'InTransit' | 'Delivered' | 'CancelledRefunded';
+
+  @Column({ type: 'varchar', length: 24, default: 'None' })
+  disputeStatus: 'None' | 'Open' | 'Resolved';
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  disputeReason: string;
+
+  @Column({ type: 'varchar', length: 96, nullable: true })
+  idempotencyKey: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  fraudFlag: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('player_owned_equipment')
+export class PlayerOwnedEquipmentEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  equipmentId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  equipmentType: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  displayName: string;
+
+  @Column({ type: 'double precision' })
+  purchasePrice: number;
+
+  @Column({ type: 'double precision', default: 1.0 })
+  condition01: number;
+
+  @Column({ type: 'boolean', default: false })
+  isListedForRent: boolean;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  activeRentalId: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('equipment_rental_listings')
+export class EquipmentRentalListingEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  rentalListingId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  equipmentId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  equipmentType: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  equipmentName: string;
+
+  @Column({ type: 'double precision', default: 1.0 })
+  condition01: number;
+
+  @Column({ type: 'double precision' })
+  hourlyRate: number;
+
+  @Column({ type: 'double precision' })
+  dailyRate: number;
+
+  @Column({ type: 'double precision' })
+  projectRate: number;
+
+  @Column({ type: 'varchar', length: 120, default: 'CivilCity Yard' })
+  location: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Available' })
+  status: 'Available' | 'Rented' | 'Paused' | 'Cancelled';
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('equipment_rental_bookings')
+export class EquipmentRentalBookingEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  rentalId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  rentalListingId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  equipmentId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  renterId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  renterName: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  equipmentName: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Daily' })
+  pricingMode: 'Hourly' | 'Daily' | 'ProjectBased';
+
+  @Column({ type: 'int', default: 1 })
+  durationUnits: number;
+
+  @Column({ type: 'double precision' })
+  rateApplied: number;
+
+  @Column({ type: 'double precision' })
+  totalFee: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  latePenaltyFee: number;
+
+  @Column({ type: 'varchar', length: 48, default: 'WAREHOUSE' })
+  targetPlotId: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Requested' })
+  status: 'Requested' | 'Active' | 'Returned' | 'LateReturned' | 'Rejected' | 'Cancelled';
+
+  @Column({ type: 'varchar', length: 48 })
+  requestedAtUtc: string;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  startedAtUtc: string | null;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  expectedEndAtUtc: string | null;
+
+  @Column({ type: 'varchar', length: 48, nullable: true })
+  returnedAtUtc: string | null;
+
+  @Column({ type: 'varchar', length: 96, nullable: true })
+  idempotencyKey: string | null;
+}
+
+@Entity('marketplace_reviews')
+export class MarketplaceReviewEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  reviewId: string;
+
+  @Column({ type: 'varchar', length: 24 })
+  referenceType: 'Trade' | 'Rental';
+
+  @Column({ type: 'varchar', length: 64 })
+  referenceId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  reviewerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  reviewerName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  sellerId: string;
+
+  @Column({ type: 'int' })
+  rating: number;
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  comment: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}

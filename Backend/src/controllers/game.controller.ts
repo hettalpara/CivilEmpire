@@ -14,9 +14,11 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { EconomyService } from '../services/economy.service';
 import { BASE_MATERIAL_PRICES, SIX_BANKS } from '../services/domain-constants';
+import { CoopConstructionService, CoopRole } from '../services/coop-construction.service';
 import { CreateJobPostingDto, LabourMarketplaceService, PublishWorkerProfileDto } from '../services/labour-marketplace.service';
 import { MultiplayerGateway } from '../services/multiplayer.gateway';
 import { MultiplayerSessionService } from '../services/multiplayer-session.service';
+import { PlayerTradingService, QualityGrade, RentalPricingMode } from '../services/player-trading.service';
 import { RedisCacheService } from '../services/redis-cache.service';
 
 @Controller('api/v1')
@@ -28,6 +30,8 @@ export class GameController {
     private readonly redis: RedisCacheService,
     private readonly mpSessions: MultiplayerSessionService,
     private readonly labourMarket: LabourMarketplaceService,
+    private readonly coop: CoopConstructionService,
+    private readonly trading: PlayerTradingService,
   ) {}
 
   @Get('health')
@@ -700,6 +704,417 @@ export class GameController {
     this.gateway.notifyPlayer(res.contract.employerId, 'contract_updated', res.contract);
     this.gateway.broadcastWorkerAvailability(res.workerProfile);
     return res;
+  }
+
+  // ===== PHASE 11D: COOPERATIVE MULTIPLAYER CONSTRUCTION =====
+
+  private emitCoopSnapshot(snapshot: { projectId: string; members?: Array<{ playerId: string }> }, eventName: string) {
+    const memberIds = (snapshot?.members || []).map((m) => m.playerId);
+    this.gateway.broadcastCoopProjectEvent(snapshot.projectId, eventName, snapshot, memberIds);
+  }
+
+  @Get('coop/projects')
+  async listMyCoopProjects(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.coop.listProjectsForPlayer(playerId);
+  }
+
+  @Get('coop/projects/:projectId')
+  async getCoopProjectSnapshot(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    return this.coop.buildProjectSnapshot(projectId, playerId);
+  }
+
+  @Post('coop/projects')
+  async createCoopProject(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { plotId: string; projectName?: string; buildingType?: string; floors?: number },
+  ) {
+    const ownerId = await this.extractPlayerId(req);
+    const snap = await this.coop.createCoopProject(ownerId, body);
+    this.emitCoopSnapshot(snap, 'coop_stage_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/invite')
+  async inviteCoopMember(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Body() body: { targetPlayerId: string; role?: CoopRole; responsibility?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.coop.invitePlayer(actorId, projectId, body);
+    this.gateway.notifyPlayer(body.targetPlayerId, 'coop_member_updated', res.snapshot);
+    this.emitCoopSnapshot(res.snapshot, 'coop_member_updated');
+    return res.snapshot;
+  }
+
+  @Post('coop/projects/:projectId/join')
+  async joinCoopProject(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const snap = await this.coop.joinProject(playerId, projectId);
+    this.emitCoopSnapshot(snap, 'coop_member_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/leave')
+  async leaveCoopProject(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const snap = await this.coop.leaveProject(playerId, projectId);
+    this.emitCoopSnapshot(snap, 'coop_member_updated');
+    this.gateway.notifyPlayer(playerId, 'coop_member_updated', snap);
+    return snap;
+  }
+
+  @Patch('coop/projects/:projectId/members/:targetPlayerId/role')
+  async setCoopMemberRole(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Param('targetPlayerId') targetPlayerId: string,
+    @Body() body: { role: CoopRole; responsibility?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.updateMemberRole(actorId, projectId, targetPlayerId, body);
+    this.emitCoopSnapshot(snap, 'coop_member_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/pause')
+  async pauseOrResumeCoopProject(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Body() body: { paused: boolean },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.setPauseState(actorId, projectId, Boolean(body?.paused));
+    this.emitCoopSnapshot(snap, 'coop_stage_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/tasks/:taskId/assign')
+  async assignCoopTask(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Param('taskId') taskId: string,
+    @Body() body: { assigneePlayerId: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.assignTask(actorId, projectId, taskId, body.assigneePlayerId);
+    this.emitCoopSnapshot(snap, 'coop_task_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/tasks/:taskId/work')
+  async performCoopTaskWork(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Param('taskId') taskId: string,
+    @Body() body: { deltaProgress01: number; summary?: string },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.recordTaskProgress(actorId, projectId, taskId, body, idempotencyKey);
+    this.emitCoopSnapshot(snap, 'coop_task_updated');
+    this.emitCoopSnapshot(snap, 'coop_stage_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/materials/allocate')
+  async allocateCoopMaterial(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Body() body: { material: string; quantity: number },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.allocateSharedMaterial(actorId, projectId, body, idempotencyKey);
+    this.emitCoopSnapshot(snap, 'coop_materials_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/materials/consume')
+  async consumeCoopMaterial(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Body() body: { material: string; quantity: number; reason?: string },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.consumeSharedMaterial(actorId, projectId, body, idempotencyKey);
+    this.emitCoopSnapshot(snap, 'coop_materials_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/equipment/reserve')
+  async reserveCoopEquipment(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Body() body: { equipmentId: string; equipmentName: string; requiredProfession?: string; operatorPlayerId?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.reserveEquipment(actorId, projectId, body);
+    this.emitCoopSnapshot(snap, 'coop_equipment_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/equipment/:equipmentId/release')
+  async releaseCoopEquipment(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+    @Param('equipmentId') equipmentId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.releaseEquipment(actorId, projectId, equipmentId);
+    this.emitCoopSnapshot(snap, 'coop_equipment_updated');
+    return snap;
+  }
+
+  @Post('coop/projects/:projectId/inspect')
+  async runCoopInspection(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('projectId') projectId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const snap = await this.coop.runAuthorizedInspectionAndCompleteIfReady(actorId, projectId);
+    this.emitCoopSnapshot(snap, 'coop_stage_updated');
+    return snap;
+  }
+
+  // ===== PHASE 11E: PLAYER TRADING & EQUIPMENT RENTALS =====
+
+  @Get('trading/listings')
+  async browseMaterialListings(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('materialType') materialType?: string,
+    @Query('qualityGrade') qualityGrade?: string,
+    @Query('minQty') minQty?: string,
+    @Query('maxPrice') maxPrice?: string,
+    @Query('location') location?: string,
+    @Query('sellerId') sellerId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    await this.extractPlayerId(req);
+    return {
+      listings: await this.trading.browseMaterialListings({
+        materialType,
+        qualityGrade,
+        minQty: minQty ? Number(minQty) : undefined,
+        maxPrice: maxPrice ? Number(maxPrice) : undefined,
+        location,
+        sellerId,
+        includeInactive: includeInactive === 'true',
+      }),
+    };
+  }
+
+  @Post('trading/listings')
+  async createMaterialListing(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body()
+    body: {
+      materialType: string;
+      qualityGrade?: QualityGrade;
+      quantity: number;
+      unitPrice: number;
+      location?: string;
+    },
+  ) {
+    const sellerId = await this.extractPlayerId(req);
+    const listing = await this.trading.createMaterialListing(sellerId, body);
+    this.gateway.broadcastTradingEvent('trading_listing_created', listing);
+    return listing;
+  }
+
+  @Patch('trading/listings/:listingId')
+  async editOrPauseListing(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('listingId') listingId: string,
+    @Body() body: { unitPrice?: number; status?: 'Active' | 'Paused' | 'Cancelled'; location?: string },
+  ) {
+    const sellerId = await this.extractPlayerId(req);
+    const listing = await this.trading.editOrPauseListing(sellerId, listingId, body);
+    this.gateway.broadcastTradingEvent('trading_listing_updated', listing);
+    return listing;
+  }
+
+  @Post('trading/listings/:listingId/purchase')
+  async purchaseMaterialListing(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('listingId') listingId: string,
+    @Body() body: { quantity: number; targetPlotId?: string },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const buyerId = await this.extractPlayerId(req);
+    const tx = await this.trading.purchaseMaterialListing(buyerId, listingId, body, idempotencyKey);
+    this.gateway.broadcastTradingEvent('trading_purchase_completed', tx, [tx.sellerId, tx.buyerId]);
+    this.gateway.broadcastTradingEvent('trading_listing_updated', { listingId: tx.listingId });
+    return tx;
+  }
+
+  @Post('trading/orders/:transactionId/dispatch')
+  async dispatchTradeOrder(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('transactionId') transactionId: string,
+  ) {
+    const sellerId = await this.extractPlayerId(req);
+    const tx = await this.trading.confirmDispatch(sellerId, transactionId);
+    this.gateway.broadcastTradingEvent('trading_delivery_updated', tx, [tx.sellerId, tx.buyerId]);
+    return tx;
+  }
+
+  @Post('trading/orders/:transactionId/deliver')
+  async confirmTradeDelivery(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('transactionId') transactionId: string,
+  ) {
+    const buyerId = await this.extractPlayerId(req);
+    const res = await this.trading.confirmDelivery(buyerId, transactionId);
+    this.gateway.broadcastTradingEvent('trading_delivery_updated', res.transaction, [
+      res.transaction.sellerId,
+      res.transaction.buyerId,
+    ]);
+    return res;
+  }
+
+  @Post('trading/orders/:transactionId/cancel-refund')
+  async cancelAndRefundTrade(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('transactionId') transactionId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const tx = await this.trading.cancelTradeAndRefund(actorId, transactionId);
+    this.gateway.broadcastTradingEvent('trading_delivery_updated', tx, [tx.sellerId, tx.buyerId]);
+    return tx;
+  }
+
+  @Post('trading/equipment/acquire')
+  async acquireOwnedEquipment(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { equipmentType: string },
+  ) {
+    const ownerId = await this.extractPlayerId(req);
+    return this.trading.acquireOwnedEquipment(ownerId, body.equipmentType);
+  }
+
+  @Get('trading/equipment/owned')
+  async listOwnedEquipment(@Req() req: { headers: Record<string, string | undefined> }) {
+    const ownerId = await this.extractPlayerId(req);
+    return { ownedEquipment: await this.trading.listPlayerOwnedEquipment(ownerId) };
+  }
+
+  @Get('trading/rentals')
+  async browseEquipmentRentals(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('equipmentType') equipmentType?: string,
+    @Query('availableOnly') availableOnly?: string,
+    @Query('maxDailyRate') maxDailyRate?: string,
+  ) {
+    await this.extractPlayerId(req);
+    return {
+      rentals: await this.trading.browseEquipmentRentals({
+        equipmentType,
+        availableOnly: availableOnly === 'true',
+        maxDailyRate: maxDailyRate ? Number(maxDailyRate) : undefined,
+      }),
+    };
+  }
+
+  @Post('trading/rentals')
+  async createRentalListing(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body()
+    body: {
+      equipmentId: string;
+      hourlyRate: number;
+      dailyRate: number;
+      projectRate: number;
+      location?: string;
+    },
+  ) {
+    const ownerId = await this.extractPlayerId(req);
+    const listing = await this.trading.createEquipmentRentalListing(ownerId, body);
+    this.gateway.broadcastTradingEvent('trading_listing_created', listing);
+    return listing;
+  }
+
+  @Post('trading/rentals/:rentalListingId/request')
+  async requestEquipmentRental(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('rentalListingId') rentalListingId: string,
+    @Body() body: { pricingMode: RentalPricingMode; durationUnits: number; targetPlotId?: string },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const renterId = await this.extractPlayerId(req);
+    const booking = await this.trading.requestEquipmentRental(renterId, rentalListingId, body, idempotencyKey);
+    this.gateway.broadcastTradingEvent('trading_rental_requested', booking, [booking.ownerId, booking.renterId]);
+    return booking;
+  }
+
+  @Post('trading/rentals/bookings/:rentalId/respond')
+  async respondToRentalBooking(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('rentalId') rentalId: string,
+    @Body() body: { accept: boolean },
+  ) {
+    const ownerId = await this.extractPlayerId(req);
+    const booking = await this.trading.respondToRentalRequest(ownerId, rentalId, Boolean(body.accept));
+    this.gateway.broadcastTradingEvent('trading_rental_updated', booking, [booking.ownerId, booking.renterId]);
+    return booking;
+  }
+
+  @Post('trading/rentals/bookings/:rentalId/return')
+  async returnRentedEquipment(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('rentalId') rentalId: string,
+    @Body() body?: { simulateLateHours?: number; conditionWear?: number },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const booking = await this.trading.returnRentedEquipment(actorId, rentalId, body);
+    this.gateway.broadcastTradingEvent('trading_rental_updated', booking, [booking.ownerId, booking.renterId]);
+    return booking;
+  }
+
+  @Post('trading/reviews')
+  async submitTradingReview(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { referenceType: 'Trade' | 'Rental'; referenceId: string; rating: number; comment?: string },
+  ) {
+    const reviewerId = await this.extractPlayerId(req);
+    return this.trading.submitVerifiedReview(reviewerId, body);
+  }
+
+  @Post('trading/orders/:transactionId/dispute')
+  async openTradeDispute(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('transactionId') transactionId: string,
+    @Body() body: { reason: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.trading.openDispute(actorId, transactionId, body.reason);
+  }
+
+  @Get('trading/reputation/:playerId')
+  async getSellerReputation(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('playerId') playerId: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.trading.getSellerReputation(playerId);
+  }
+
+  @Get('trading/history')
+  async getMyTradingHistory(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.trading.getPlayerHistoryAndRentals(playerId);
   }
 
   private async extractPlayerId(req: { headers: Record<string, string | undefined> }): Promise<string> {
