@@ -193,17 +193,20 @@ namespace CivilEmpire.Network
                 _pendingQueue.Enqueue((endpoint, "POST", json, idem, callback));
                 return;
             }
+            if (!isActiveAndEnabled) return;
             StartCoroutine(SendRequestCoroutine(endpoint, "POST", json, idem, callback));
         }
 
         public void PatchJson(string endpoint, object payload, Action<bool, string> callback = null)
         {
+            if (!isActiveAndEnabled) return;
             string json = payload is string s ? s : JsonUtility.ToJson(payload);
             StartCoroutine(SendRequestCoroutine(endpoint, "PATCH", json, null, callback));
         }
 
         public void GetJson(string endpoint, Action<bool, string> callback)
         {
+            if (!isActiveAndEnabled) return;
             StartCoroutine(SendRequestCoroutine(endpoint, "GET", null, null, callback));
         }
 

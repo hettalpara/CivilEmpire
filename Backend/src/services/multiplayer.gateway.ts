@@ -37,6 +37,7 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
         return;
       }
       client.data.playerId = payload.sub;
+      client.join(`player:${payload.sub}`);
     } catch {
       client.disconnect(true);
     }
@@ -180,6 +181,18 @@ export class MultiplayerGateway implements OnGatewayConnection, OnGatewayDisconn
   broadcastContractUpdate(contract: unknown) {
     if (this.server) {
       this.server.emit('contract_updated', contract);
+    }
+  }
+
+  notifyPlayer(playerId: string, eventName: string, payload: unknown) {
+    if (this.server && playerId) {
+      this.server.to(`player:${playerId}`).emit(eventName, payload);
+    }
+  }
+
+  broadcastWorkerAvailability(workerProfile: unknown) {
+    if (this.server) {
+      this.server.emit('worker_availability_changed', workerProfile);
     }
   }
 }

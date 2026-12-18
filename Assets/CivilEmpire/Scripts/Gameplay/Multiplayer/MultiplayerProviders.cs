@@ -45,6 +45,7 @@ namespace CivilEmpire.Multiplayer
         public event Action<string> OnPeerLeft;
         public event Action<string> OnPeerReconnecting;
         public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+        public event Action<string, string> OnCustomSocketEvent;
 
         public NestBackendMultiplayerProvider(BackendApiClient api)
         {
@@ -484,6 +485,11 @@ namespace CivilEmpire.Multiplayer
                         }
                         break;
                     }
+                    default:
+                    {
+                        OnCustomSocketEvent?.Invoke(evt, payloadJson);
+                        break;
+                    }
                 }
             }
             catch { /* Ignore malformed network packet cleanly */ }
@@ -563,6 +569,7 @@ namespace CivilEmpire.Multiplayer
         public event Action<string> OnPeerLeft;
         public event Action<string> OnPeerReconnecting;
         public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+        public event Action<string, string> OnCustomSocketEvent;
 
         public LocalSimulationMultiplayerProvider()
         {
@@ -942,6 +949,7 @@ namespace CivilEmpire.Multiplayer
         public event Action<string> OnPeerLeft;
         public event Action<string> OnPeerReconnecting;
         public event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+        public event Action<string, string> OnCustomSocketEvent;
 #pragma warning restore CS0067
 
         public void ConnectAndAuthenticate(PlayerOnlineProfile profile, string serverUrl, Action<bool, string> onComplete)

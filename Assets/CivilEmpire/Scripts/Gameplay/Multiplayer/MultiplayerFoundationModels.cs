@@ -274,6 +274,7 @@ namespace CivilEmpire.Multiplayer
         event Action<string> OnPeerLeft;
         event Action<string> OnPeerReconnecting;
         event Action<RoomAvatarTransformDto> OnRemoteTransformReceived;
+        event Action<string, string> OnCustomSocketEvent;
 
         void ConnectAndAuthenticate(PlayerOnlineProfile profile, string serverUrl, Action<bool, string> onComplete);
         void Disconnect(string reason);

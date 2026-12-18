@@ -445,6 +445,104 @@ export class EconomyService {
     return Array.from(this.memPlots.values());
   }
 
+  async findPlotById(plotId: string): Promise<LandPlotEntity | null> {
+    if (this.useDb && this.plotRepo) {
+      return this.plotRepo.findOne({ where: { plotId } });
+    }
+    return this.memPlots.get(plotId) ?? null;
+  }
+
+  async settleEmploymentPayroll(
+    employerId: string,
+    workerId: string,
+    amount: number,
+    plotId: string,
+    reason: string,
+    workerXpReward: number,
+    idempotencyKey?: string,
+  ): Promise<{ transactionId: string; employerBalance: number; workerBalance: number }> {
+    const cleanAmount = Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      throw new BadRequestException('Invalid payroll settlement amount.');
+    }
+    if (idempotencyKey && !(await this.redis.checkIdempotency(`payroll:${idempotencyKey}`))) {
+      throw new BadRequestException('Duplicate payroll settlement blocked.');
+    }
+
+    const txId = `PAY-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const employer = await mgr.findOne(PlayerEntity, { where: { id: employerId }, lock: { mode: 'pessimistic_write' } });
+        const worker = await mgr.findOne(PlayerEntity, { where: { id: workerId }, lock: { mode: 'pessimistic_write' } });
+        if (!employer || !worker) throw new BadRequestException('Employer or worker wallet record not found.');
+        if (employer.isFrozen || worker.isFrozen) throw new ForbiddenException('Account frozen.');
+        if (employer.cashBalance < cleanAmount) throw new BadRequestException('Employer has insufficient funds for payroll.');
+
+        employer.cashBalance = Math.round((employer.cashBalance - cleanAmount) * 100) / 100;
+        worker.cashBalance = Math.round((worker.cashBalance + cleanAmount) * 100) / 100;
+        worker.xp += Math.max(0, Math.floor(workerXpReward));
+        await mgr.save([employer, worker]);
+
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: `${txId}-D`,
+          playerId: employerId,
+          type: 'DEBIT',
+          amount: cleanAmount,
+          balanceAfter: employer.cashBalance,
+          reason,
+          plotId: plotId || null,
+          idempotencyKey: idempotencyKey || null,
+        }));
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: `${txId}-C`,
+          playerId: workerId,
+          type: 'CREDIT',
+          amount: cleanAmount,
+          balanceAfter: worker.cashBalance,
+          reason,
+          plotId: plotId || null,
+          idempotencyKey: idempotencyKey ? `${idempotencyKey}-C` : null,
+        }));
+        return { transactionId: txId, employerBalance: employer.cashBalance, workerBalance: worker.cashBalance };
+      });
+    }
+
+    const employer = await this.getPlayer(employerId);
+    const worker = await this.getPlayer(workerId);
+    if (employer.cashBalance < cleanAmount) {
+      throw new BadRequestException('Employer has insufficient funds for payroll.');
+    }
+
+    employer.cashBalance = Math.round((employer.cashBalance - cleanAmount) * 100) / 100;
+    worker.cashBalance = Math.round((worker.cashBalance + cleanAmount) * 100) / 100;
+    worker.xp += Math.max(0, Math.floor(workerXpReward));
+
+    const now = new Date();
+    this.memTransactions.push({
+      transactionId: `${txId}-D`,
+      playerId: employerId,
+      type: 'DEBIT',
+      amount: cleanAmount,
+      balanceAfter: employer.cashBalance,
+      reason,
+      plotId: plotId || null,
+      idempotencyKey: idempotencyKey || null,
+      createdAt: now,
+    });
+    this.memTransactions.push({
+      transactionId: `${txId}-C`,
+      playerId: workerId,
+      type: 'CREDIT',
+      amount: cleanAmount,
+      balanceAfter: worker.cashBalance,
+      reason,
+      plotId: plotId || null,
+      idempotencyKey: idempotencyKey ? `${idempotencyKey}-C` : null,
+      createdAt: now,
+    });
+    return { transactionId: txId, employerBalance: employer.cashBalance, workerBalance: worker.cashBalance };
+  }
+
   async listAntiCheatEvents(): Promise<AntiCheatEventEntity[]> {
     if (this.useDb && this.antiCheatRepo) {
       return this.antiCheatRepo.find({ order: { createdAt: 'DESC' }, take: 50 });

@@ -56,6 +56,7 @@ namespace CivilEmpire.UI
         private PropertyPortfolioManager _properties;
         private VehicleFleetManager _vehicles;
         private MultiplayerManager _multiplayer;
+        private OnlineJobsMarketplaceService _onlineJobs;
         private RewardedAdsService _ads;
         private GraphicsQualityService _quality;
         private GameSessionCoordinator _session;
@@ -90,6 +91,7 @@ namespace CivilEmpire.UI
         private MultiplayerSessionPanel _multiplayerPanel;
 
         public MultiplayerSessionPanel MultiplayerDashboard => _multiplayerPanel;
+        public WorkerMarketplaceDashboard WorkerDashboard => _workerDashboard;
 
         private ConsoleTab _activeTab = ConsoleTab.LandMarket;
         private FloorPlanBlueprint _editorBlueprint = new();
@@ -120,6 +122,8 @@ namespace CivilEmpire.UI
             EventBus.Subscribe<PlotSelectedEvent>(OnPlotSelectedOpenMarket);
             EventBus.Subscribe<ConstructionStageUpdatedEvent>(OnConstructionStageUpdated);
             EventBus.Subscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
+            EventBus.Subscribe<OnlineHiringUpdatedEvent>(OnOnlineHiringUpdated);
+            EventBus.Subscribe<OnlineHiringNotificationEvent>(OnOnlineHiringNotification);
             EventBus.Subscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Subscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
             EventBus.Subscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
@@ -148,6 +152,8 @@ namespace CivilEmpire.UI
             EventBus.Unsubscribe<PlotSelectedEvent>(OnPlotSelectedOpenMarket);
             EventBus.Unsubscribe<ConstructionStageUpdatedEvent>(OnConstructionStageUpdated);
             EventBus.Unsubscribe<WorkersUpdatedEvent>(OnWorkersUpdated);
+            EventBus.Unsubscribe<OnlineHiringUpdatedEvent>(OnOnlineHiringUpdated);
+            EventBus.Unsubscribe<OnlineHiringNotificationEvent>(OnOnlineHiringNotification);
             EventBus.Unsubscribe<LoansUpdatedEvent>(OnLoansUpdated);
             EventBus.Unsubscribe<InventoryUpdatedEvent>(OnInventoryUpdated);
             EventBus.Unsubscribe<OrdersUpdatedEvent>(OnOrdersOrDeliveriesUpdated);
@@ -178,6 +184,8 @@ namespace CivilEmpire.UI
         private void OnPlotPurchased(PlotPurchasedEvent _) { RefreshTopBar(); RefreshPlotExploreCard(_exploredPlot); if (_drawerOpen) RebuildActiveTab(); }
         private void OnConstructionStageUpdated(ConstructionStageUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
         private void OnWorkersUpdated(WorkersUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
+        private void OnOnlineHiringUpdated(OnlineHiringUpdatedEvent _) { RefreshTopBar(); if (_drawerOpen && _activeTab == ConsoleTab.Workers) RebuildActiveTab(); }
+        private void OnOnlineHiringNotification(OnlineHiringNotificationEvent e) { SetStatusBanner(e.Message); if (_drawerOpen && _activeTab == ConsoleTab.Workers) RebuildActiveTab(); }
         private void OnLoansUpdated(LoansUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
         private void OnPermitOrInspectionUpdated(PermitOrInspectionChangedEvent _) { RefreshTopBar(); if (_drawerOpen) RebuildActiveTab(); }
         private void OnInventoryUpdated(InventoryUpdatedEvent _) { if (_drawerOpen) RebuildActiveTab(); }
@@ -205,6 +213,7 @@ namespace CivilEmpire.UI
             _properties = FindAnyObjectByType<PropertyPortfolioManager>();
             _vehicles = FindAnyObjectByType<VehicleFleetManager>();
             _multiplayer = FindAnyObjectByType<MultiplayerManager>();
+            _onlineJobs = FindAnyObjectByType<OnlineJobsMarketplaceService>();
             _ads = FindAnyObjectByType<RewardedAdsService>();
             _quality = FindAnyObjectByType<GraphicsQualityService>();
             _session = FindAnyObjectByType<GameSessionCoordinator>();
@@ -416,7 +425,8 @@ namespace CivilEmpire.UI
                 _economy,
                 _ads,
                 SetStatusBanner,
-                RebuildActiveTab);
+                RebuildActiveTab,
+                _onlineJobs);
 
             _marketDashboard = new MarketMarketplacePanel(
                 _market,

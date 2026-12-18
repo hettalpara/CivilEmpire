@@ -25,13 +25,16 @@ namespace CivilEmpire.UI
             CrewRoster = 0,
             LabourMarketplace = 1,
             ContractsAndWages = 2,
-            AttendanceLog = 3
+            AttendanceLog = 3,
+            OnlineJobs = 4
         }
 
         private readonly WorkerManager _workers;
         private readonly LandManager _land;
         private readonly PlayerEconomyManager _economy;
         private readonly RewardedAdsService _ads;
+        private readonly OnlineJobsMarketplaceService _onlineJobs;
+        private readonly WorkerOnlineJobsTabView _onlineJobsView;
         private readonly Action<string> _setBanner;
         private readonly Action _rebuildRequested;
 
@@ -56,14 +59,25 @@ namespace CivilEmpire.UI
             PlayerEconomyManager economy,
             RewardedAdsService ads,
             Action<string> setBanner,
-            Action rebuildRequested)
+            Action rebuildRequested,
+            OnlineJobsMarketplaceService onlineJobs = null)
         {
             _workers = workers;
             _land = land;
             _economy = economy;
             _ads = ads;
+            _onlineJobs = onlineJobs ?? UnityEngine.Object.FindAnyObjectByType<OnlineJobsMarketplaceService>();
             _setBanner = setBanner;
             _rebuildRequested = rebuildRequested;
+            _onlineJobsView = new WorkerOnlineJobsTabView(_onlineJobs, _land, _economy, _setBanner, _rebuildRequested);
+        }
+
+        public WorkerOnlineJobsTabView OnlineJobsView => _onlineJobsView;
+
+        public void OpenSubTab(WorkerSubTab tab)
+        {
+            _subTab = tab;
+            _rebuildRequested?.Invoke();
         }
 
         public void Cleanup()
@@ -139,6 +153,8 @@ namespace CivilEmpire.UI
             AddSubTabBtn(subStrip, $"Crew Roster ({_workers.HiredWorkers.Count})", WorkerSubTab.CrewRoster);
             AddSubTabBtn(subStrip, $"Contracts & Wages ({_workers.Contracts.Count})", WorkerSubTab.ContractsAndWages);
             AddSubTabBtn(subStrip, $"Attendance Log ({_workers.AttendanceHistory.Count})", WorkerSubTab.AttendanceLog);
+            int jobsCnt = _onlineJobs != null ? _onlineJobs.JobPostings.Count : 0;
+            AddSubTabBtn(subStrip, $"Online Jobs ({jobsCnt})", WorkerSubTab.OnlineJobs);
 
             // 3. Body Content (Below Y=0.79)
             switch (_subTab)
@@ -147,6 +163,7 @@ namespace CivilEmpire.UI
                 case WorkerSubTab.CrewRoster: BuildCrewRosterBody(contentRoot); break;
                 case WorkerSubTab.ContractsAndWages: BuildContractsAndWagesBody(contentRoot); break;
                 case WorkerSubTab.AttendanceLog: BuildAttendanceBody(contentRoot); break;
+                case WorkerSubTab.OnlineJobs: _onlineJobsView?.BuildOnlineJobsUI(contentRoot); break;
             }
         }
 

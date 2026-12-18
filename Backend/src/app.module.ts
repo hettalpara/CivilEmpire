@@ -6,14 +6,20 @@ import { GameController } from './controllers/game.controller';
 import {
   AntiCheatEventEntity,
   ContractEntity,
+  EmployerJobPostingEntity,
+  EmploymentContractEntity,
+  EmploymentWorkRecordEntity,
   InventoryEntity,
+  JobBidApplicationEntity,
   LandPlotEntity,
   LoanEntity,
+  OnlineWorkerProfileEntity,
   OwnershipCertificateEntity,
   PlayerEntity,
   TransactionRecordEntity,
 } from './database/entities';
 import { EconomyService } from './services/economy.service';
+import { LabourMarketplaceService } from './services/labour-marketplace.service';
 import { MultiplayerGateway } from './services/multiplayer.gateway';
 import { MultiplayerSessionService } from './services/multiplayer-session.service';
 import { RedisCacheService } from './services/redis-cache.service';
@@ -33,6 +39,11 @@ const dbImports =
             AntiCheatEventEntity,
             TransactionRecordEntity,
             OwnershipCertificateEntity,
+            OnlineWorkerProfileEntity,
+            EmployerJobPostingEntity,
+            JobBidApplicationEntity,
+            EmploymentContractEntity,
+            EmploymentWorkRecordEntity,
           ],
           synchronize: true,
         }),
@@ -45,6 +56,11 @@ const dbImports =
           AntiCheatEventEntity,
           TransactionRecordEntity,
           OwnershipCertificateEntity,
+          OnlineWorkerProfileEntity,
+          EmployerJobPostingEntity,
+          JobBidApplicationEntity,
+          EmploymentContractEntity,
+          EmploymentWorkRecordEntity,
         ]),
       ]
     : [];
@@ -58,6 +74,6 @@ const dbImports =
     }),
   ],
   controllers: [GameController, AdminController],
-  providers: [RedisCacheService, EconomyService, MultiplayerSessionService, MultiplayerGateway],
+  providers: [RedisCacheService, EconomyService, MultiplayerSessionService, LabourMarketplaceService, MultiplayerGateway],
 })
 export class AppModule {}

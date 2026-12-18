@@ -59,6 +59,7 @@ namespace CivilEmpire.Land
 
         public void ConfigureSaveSlotForTests(string slotName, bool loadImmediately = false)
         {
+            if (economy == null) economy = FindAnyObjectByType<PlayerEconomyManager>();
             _saveService ??= new LandRegistrySaveService();
             if (!string.IsNullOrWhiteSpace(slotName)) _activeSaveSlot = slotName;
             if (loadImmediately) LoadRegistry(_activeSaveSlot);

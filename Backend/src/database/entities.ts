@@ -309,3 +309,267 @@ export class OwnershipCertificateEntity {
   @CreateDateColumn()
   issuedAt: Date;
 }
+
+@Entity('online_worker_profiles')
+export class OnlineWorkerProfileEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  username: string;
+
+  @Column({ type: 'varchar', length: 48, default: 'CivilEngineer' })
+  profession: string;
+
+  @Column({ type: 'varchar', length: 240, default: 'Site Management, Blueprint Reading' })
+  skillsCsv: string;
+
+  @Column({ type: 'int', default: 1 })
+  experienceYears: number;
+
+  @Column({ type: 'int', default: 1 })
+  level: number;
+
+  @Column({ type: 'int', default: 0 })
+  xp: number;
+
+  @Column({ type: 'double precision', default: 4.5 })
+  rating: number;
+
+  @Column({ type: 'int', default: 0 })
+  ratingCount: number;
+
+  @Column({ type: 'int', default: 0 })
+  completedJobsCount: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'Available' })
+  availabilityStatus: 'Available' | 'Busy' | 'Offline';
+
+  @Column({ type: 'double precision', default: 350 })
+  expectedWage: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'Daily' })
+  preferredPaymentType: 'Hourly' | 'Daily' | 'ProjectBased';
+
+  @Column({ type: 'varchar', length: 32, default: 'Available' })
+  employmentStatus: 'Available' | 'Contracted' | 'OnProject';
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  activeContractId: string | null;
+
+  @Column({ type: 'text', default: '' })
+  portfolioSummary: string;
+
+  @Column({ type: 'text', default: '[]' })
+  workHistoryJson: string;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('employer_job_postings')
+export class EmployerJobPostingEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  jobId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  employerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  employerName: string;
+
+  @Column({ type: 'varchar', length: 120 })
+  title: string;
+
+  @Column({ type: 'text' })
+  description: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  plotId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  requiredProfession: string;
+
+  @Column({ type: 'int', default: 1 })
+  requiredSkillLevel: number;
+
+  @Column({ type: 'int', default: 0 })
+  requiredExperienceYears: number;
+
+  @Column({ type: 'int', default: 1 })
+  workersNeeded: number;
+
+  @Column({ type: 'int', default: 0 })
+  workersHiredCount: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'Daily' })
+  paymentType: 'Hourly' | 'Daily' | 'ProjectBased';
+
+  @Column({ type: 'double precision' })
+  offeredWage: number;
+
+  @Column({ type: 'int', default: 3 })
+  estimatedDurationDays: number;
+
+  @Column({ type: 'varchar', length: 120, default: 'CivilCity District' })
+  location: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  requiredStartDateUtc: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Open' })
+  status: 'Open' | 'InProgress' | 'Filled' | 'Cancelled' | 'Closed';
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('job_bid_applications')
+export class JobBidApplicationEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  bidId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  jobId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  employerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  workerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  workerName: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  workerProfession: string;
+
+  @Column({ type: 'double precision' })
+  proposedWage: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  counterWage: number;
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  coverMessage: string;
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  employerNote: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Submitted' })
+  status: 'Submitted' | 'CounterOffered' | 'Accepted' | 'Rejected' | 'Withdrawn' | 'Expired';
+
+  @Column({ type: 'varchar', length: 48 })
+  expiresAtUtc: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('employment_contracts')
+export class EmploymentContractEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  contractId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  jobId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  bidId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  employerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  employerName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  workerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  workerName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  plotId: string;
+
+  @Column({ type: 'varchar', length: 120 })
+  jobTitle: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  profession: string;
+
+  @Column({ type: 'varchar', length: 24 })
+  paymentType: 'Hourly' | 'Daily' | 'ProjectBased';
+
+  @Column({ type: 'double precision' })
+  agreedWage: number;
+
+  @Column({ type: 'int', default: 1 })
+  durationDays: number;
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  responsibilities: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Active' })
+  status: 'Active' | 'Completed' | 'Cancelled';
+
+  @Column({ type: 'double precision', default: 0 })
+  totalHoursWorked: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  totalPaidAmount: number;
+
+  @Column({ type: 'int', default: 0 })
+  employerRating: number;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('employment_work_records')
+export class EmploymentWorkRecordEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  recordId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  contractId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  employerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  workerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  workerName: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  plotId: string;
+
+  @Column({ type: 'double precision' })
+  hoursWorked: number;
+
+  @Column({ type: 'varchar', length: 200 })
+  taskSummary: string;
+
+  @Column({ type: 'double precision', default: 0 })
+  calculatedWage: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'PendingApproval' })
+  approvalStatus: 'PendingApproval' | 'Approved' | 'Rejected';
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  payrollTransactionId: string | null;
+
+  @CreateDateColumn()
+  loggedAt: Date;
+}

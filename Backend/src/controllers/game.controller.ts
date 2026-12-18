@@ -14,6 +14,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { EconomyService } from '../services/economy.service';
 import { BASE_MATERIAL_PRICES, SIX_BANKS } from '../services/domain-constants';
+import { CreateJobPostingDto, LabourMarketplaceService, PublishWorkerProfileDto } from '../services/labour-marketplace.service';
 import { MultiplayerGateway } from '../services/multiplayer.gateway';
 import { MultiplayerSessionService } from '../services/multiplayer-session.service';
 import { RedisCacheService } from '../services/redis-cache.service';
@@ -26,6 +27,7 @@ export class GameController {
     private readonly gateway: MultiplayerGateway,
     private readonly redis: RedisCacheService,
     private readonly mpSessions: MultiplayerSessionService,
+    private readonly labourMarket: LabourMarketplaceService,
   ) {}
 
   @Get('health')
@@ -442,6 +444,262 @@ export class GameController {
     await this.extractPlayerId(req);
     this.gateway.server?.to(body.room || 'CivilCity-Global-01').emit('remote_construction', body);
     return { synced: true };
+  }
+
+  // ===== PHASE 11C: REAL PLAYER HIRING & JOB BIDDING =====
+
+  @Post('hiring/workers/profile')
+  async publishWorkerProfile(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: PublishWorkerProfileDto,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const profile = await this.labourMarket.publishOrUpdateWorkerProfile(playerId, body || {});
+    this.gateway.broadcastWorkerAvailability(profile);
+    return profile;
+  }
+
+  @Get('hiring/workers')
+  async searchOnlineWorkers(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('username') username?: string,
+    @Query('profession') profession?: string,
+    @Query('skill') skill?: string,
+    @Query('minRating') minRating?: string,
+    @Query('maxWage') maxWage?: string,
+    @Query('availability') availability?: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.labourMarket.searchWorkers({
+      username,
+      profession,
+      skill,
+      minRating: minRating !== undefined ? Number(minRating) : undefined,
+      maxWage: maxWage !== undefined ? Number(maxWage) : undefined,
+      availability,
+    });
+  }
+
+  @Get('hiring/workers/:playerId')
+  async getPublicWorkerProfile(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('playerId') targetId: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.labourMarket.getPublicWorkerProfile(targetId);
+  }
+
+  @Post('hiring/jobs')
+  async createHiringJob(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: CreateJobPostingDto,
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const job = await this.labourMarket.createJobPosting(employerId, body);
+    this.gateway.server?.emit('job_posting_updated', job);
+    return job;
+  }
+
+  @Patch('hiring/jobs/:jobId')
+  async editHiringJob(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('jobId') jobId: string,
+    @Body() body: Partial<CreateJobPostingDto> & { status?: string },
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const job = await this.labourMarket.editJobPosting(employerId, jobId, body || {});
+    this.gateway.server?.emit('job_posting_updated', job);
+    return job;
+  }
+
+  @Get('hiring/jobs')
+  async listHiringJobs(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('profession') profession?: string,
+    @Query('status') status?: string,
+    @Query('employerId') employerId?: string,
+    @Query('paymentType') paymentType?: string,
+    @Query('search') search?: string,
+  ) {
+    await this.extractPlayerId(req);
+    return this.labourMarket.listJobs({ profession, status, employerId, paymentType, search });
+  }
+
+  @Get('hiring/jobs/:jobId')
+  async getHiringJobDetail(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('jobId') jobId: string,
+  ) {
+    const requesterId = await this.extractPlayerId(req);
+    return this.labourMarket.getJobDetailsWithBids(requesterId, jobId);
+  }
+
+  @Get('hiring/bids/mine')
+  async listMyHiringBids(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.labourMarket.listPlayerBids(playerId);
+  }
+
+  @Post('hiring/jobs/:jobId/bids')
+  async submitJobBid(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('jobId') jobId: string,
+    @Body() body: { proposedWage?: number; coverMessage?: string },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const workerId = await this.extractPlayerId(req);
+    const bid = await this.labourMarket.submitBidApplication(workerId, jobId, body || {}, idempotencyKey);
+    this.gateway.notifyPlayer(bid.employerId, 'job_application_received', bid);
+    this.gateway.notifyPlayer(bid.employerId, 'job_bid_submitted', bid);
+    return bid;
+  }
+
+  @Post('hiring/bids/:bidId/withdraw')
+  async withdrawJobBid(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('bidId') bidId: string,
+  ) {
+    const workerId = await this.extractPlayerId(req);
+    const bid = await this.labourMarket.withdrawBid(workerId, bidId);
+    this.gateway.notifyPlayer(bid.employerId, 'job_bid_status_changed', bid);
+    this.gateway.notifyPlayer(bid.workerId, 'job_bid_status_changed', bid);
+    return bid;
+  }
+
+  @Post('hiring/bids/:bidId/counteroffer')
+  async counterOfferJobBid(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('bidId') bidId: string,
+    @Body() body: { counterWage: number; employerNote?: string },
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const bid = await this.labourMarket.sendCounterOffer(employerId, bidId, body);
+    this.gateway.notifyPlayer(bid.workerId, 'job_counteroffer_received', bid);
+    this.gateway.notifyPlayer(bid.employerId, 'job_bid_status_changed', bid);
+    return bid;
+  }
+
+  @Post('hiring/bids/:bidId/respond')
+  async respondToCounterOffer(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('bidId') bidId: string,
+    @Body() body: { accept: boolean },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const workerId = await this.extractPlayerId(req);
+    const res = await this.labourMarket.respondToCounterOffer(workerId, bidId, Boolean(body?.accept), idempotencyKey);
+    this.gateway.notifyPlayer(res.bid.employerId, 'job_bid_status_changed', res.bid);
+    this.gateway.notifyPlayer(res.bid.workerId, 'job_bid_status_changed', res.bid);
+    if (res.contract) {
+      this.gateway.notifyPlayer(res.contract.employerId, 'contract_created', res.contract);
+      this.gateway.notifyPlayer(res.contract.workerId, 'contract_created', res.contract);
+      const prof = await this.labourMarket.getPublicWorkerProfile(res.contract.workerId);
+      this.gateway.broadcastWorkerAvailability(prof);
+    }
+    return res;
+  }
+
+  @Post('hiring/bids/:bidId/accept')
+  async acceptJobBid(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('bidId') bidId: string,
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const res = await this.labourMarket.acceptBidAsEmployer(employerId, bidId, idempotencyKey);
+    this.gateway.notifyPlayer(res.bid.workerId, 'job_bid_status_changed', res.bid);
+    this.gateway.notifyPlayer(res.bid.employerId, 'job_bid_status_changed', res.bid);
+    this.gateway.notifyPlayer(res.contract.employerId, 'contract_created', res.contract);
+    this.gateway.notifyPlayer(res.contract.workerId, 'contract_created', res.contract);
+    const prof = await this.labourMarket.getPublicWorkerProfile(res.contract.workerId);
+    this.gateway.broadcastWorkerAvailability(prof);
+    return res;
+  }
+
+  @Post('hiring/bids/:bidId/reject')
+  async rejectJobBid(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('bidId') bidId: string,
+    @Body() body?: { note?: string },
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const bid = await this.labourMarket.rejectBid(employerId, bidId, body?.note);
+    this.gateway.notifyPlayer(bid.workerId, 'job_bid_status_changed', bid);
+    this.gateway.notifyPlayer(bid.employerId, 'job_bid_status_changed', bid);
+    return bid;
+  }
+
+  @Get('hiring/contracts')
+  async listMyEmploymentContracts(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    return this.labourMarket.listContractsForPlayer(playerId);
+  }
+
+  @Get('hiring/contracts/:contractId')
+  async getEmploymentContractDetail(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('contractId') contractId: string,
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const contract = await this.labourMarket.getContractForParty(playerId, contractId);
+    const workRecords = await this.labourMarket.listWorkRecordsForContract(playerId, contractId);
+    return { contract, workRecords };
+  }
+
+  @Post('hiring/contracts/:contractId/cancel')
+  async cancelEmploymentContract(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('contractId') contractId: string,
+    @Body() body?: { reason?: string },
+  ) {
+    const playerId = await this.extractPlayerId(req);
+    const contract = await this.labourMarket.cancelContract(playerId, contractId, body?.reason);
+    this.gateway.notifyPlayer(contract.employerId, 'contract_updated', contract);
+    this.gateway.notifyPlayer(contract.workerId, 'contract_updated', contract);
+    const prof = await this.labourMarket.getPublicWorkerProfile(contract.workerId);
+    this.gateway.broadcastWorkerAvailability(prof);
+    return contract;
+  }
+
+  @Post('hiring/contracts/:contractId/work')
+  async logEmploymentWork(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('contractId') contractId: string,
+    @Body() body: { hoursWorked: number; taskSummary: string },
+  ) {
+    const workerId = await this.extractPlayerId(req);
+    const record = await this.labourMarket.logWorkRecord(workerId, contractId, body);
+    this.gateway.notifyPlayer(record.employerId, 'payroll_record_updated', record);
+    return record;
+  }
+
+  @Post('hiring/work-records/:recordId/approve')
+  async approveEmploymentWork(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('recordId') recordId: string,
+    @Body() body: { approve: boolean },
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const res = await this.labourMarket.approveWorkRecord(employerId, recordId, body?.approve !== false, idempotencyKey);
+    this.gateway.notifyPlayer(res.record.workerId, 'payroll_record_updated', res.record);
+    this.gateway.notifyPlayer(res.record.workerId, 'contract_updated', res.contract);
+    this.gateway.notifyPlayer(res.record.employerId, 'contract_updated', res.contract);
+    return res;
+  }
+
+  @Post('hiring/contracts/:contractId/complete')
+  async completeEmploymentContract(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('contractId') contractId: string,
+    @Body() body?: { rating?: number },
+  ) {
+    const employerId = await this.extractPlayerId(req);
+    const res = await this.labourMarket.completeContract(employerId, contractId, Number(body?.rating ?? 5));
+    this.gateway.notifyPlayer(res.contract.workerId, 'contract_updated', res.contract);
+    this.gateway.notifyPlayer(res.contract.employerId, 'contract_updated', res.contract);
+    this.gateway.broadcastWorkerAvailability(res.workerProfile);
+    return res;
   }
 
   private async extractPlayerId(req: { headers: Record<string, string | undefined> }): Promise<string> {

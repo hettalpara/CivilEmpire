@@ -811,6 +811,116 @@ namespace CivilEmpire.Workers
             EventBus.Publish(new WorkersUpdatedEvent());
         }
 
+        /// <summary>
+        /// Phase 11C integration: attaches or updates a contracted real online player into WorkerManager
+        /// without duplicating WorkerProfile entries or breaking existing NPC crew rosters.
+        /// </summary>
+        public bool UpsertOnlinePlayerContractWorker(
+            string playerId,
+            string displayName,
+            WorkerProfession profession,
+            int level,
+            double dailyWageRate,
+            string assignPlotId,
+            string externalContractId,
+            int durationDays,
+            out string error)
+        {
+            EnsureInitialized();
+            error = string.Empty;
+            if (string.IsNullOrWhiteSpace(playerId))
+            {
+                error = "Invalid playerId for online worker assignment.";
+                return false;
+            }
+
+            // Reuse existing entry across both pools to avoid duplicates
+            var existing = _hiredWorkers.Find(w => w.workerId == playerId);
+            if (existing == null)
+            {
+                int marketIdx = _availableMarketPool.FindIndex(w => w.workerId == playerId);
+                if (marketIdx >= 0)
+                {
+                    existing = _availableMarketPool[marketIdx];
+                    _availableMarketPool.RemoveAt(marketIdx);
+                }
+                else
+                {
+                    existing = new WorkerProfile
+                    {
+                        workerId = playerId,
+                        isOnlinePlayer = true,
+                        xp = Math.Max(0, level - 1) * 100,
+                        experienceYears = Math.Max(1, level),
+                        skillRating01 = Mathf.Clamp(0.65f + level * 0.04f, 0.5f, 0.98f),
+                        qualityRating01 = Mathf.Clamp(0.70f + level * 0.03f, 0.55f, 0.98f),
+                        stamina01 = 1f,
+                        morale01 = 0.95f
+                    };
+                }
+                _hiredWorkers.Add(existing);
+            }
+
+            existing.isOnlinePlayer = true;
+            existing.displayName = string.IsNullOrWhiteSpace(displayName) ? playerId : $"{displayName} (Online)";
+            existing.profession = profession;
+            existing.level = Math.Max(1, level);
+            existing.speedMultiplier = EconomyMath.WorkerSpeedMultiplier(existing.level);
+            existing.dailyWage = Math.Round(Math.Max(20.0, dailyWageRate), 2);
+            existing.salaryPerCycle = existing.dailyWage;
+            existing.assignedPlotId = assignPlotId ?? string.Empty;
+            existing.activeContractId = externalContractId ?? string.Empty;
+            existing.employmentStatus = string.IsNullOrEmpty(assignPlotId) ? WorkerEmploymentStatus.HiredIdle : WorkerEmploymentStatus.Assigned;
+
+            var existingContract = _contracts.Find(c => c.contractId == externalContractId);
+            if (existingContract == null && !string.IsNullOrEmpty(externalContractId))
+            {
+                int cleanDays = Math.Max(1, durationDays);
+                _contracts.Add(new WorkerContract
+                {
+                    contractId = externalContractId,
+                    workerId = existing.workerId,
+                    workerName = existing.displayName,
+                    profession = profession,
+                    contractType = WorkerContractType.ProjectBased,
+                    status = WorkerContractStatus.Active,
+                    assignedPlotId = assignPlotId ?? string.Empty,
+                    startDayIndex = CurrentDayIndex,
+                    endDayIndex = CurrentDayIndex + cleanDays - 1,
+                    startDateUtc = DateTime.UtcNow.ToString("O"),
+                    endDateUtc = DateTime.UtcNow.AddDays(cleanDays).ToString("O"),
+                    dailyWage = existing.dailyWage,
+                    totalContractValue = Math.Round(existing.dailyWage * cleanDays, 2)
+                });
+            }
+
+            if (autoSaveChanges) SaveWorkerState();
+            EventBus.Publish(new WorkersUpdatedEvent());
+            return true;
+        }
+
+        public void SyncExternalContractCompletion(string externalContractId, string workerId, bool cancelled)
+        {
+            var c = _contracts.Find(x => x.contractId == externalContractId);
+            if (c != null)
+            {
+                c.status = cancelled ? WorkerContractStatus.Terminated : WorkerContractStatus.Completed;
+            }
+            var w = _hiredWorkers.Find(x => x.workerId == workerId && x.activeContractId == externalContractId);
+            if (w != null)
+            {
+                _hiredWorkers.Remove(w);
+                w.assignedPlotId = string.Empty;
+                w.activeContractId = string.Empty;
+                w.employmentStatus = WorkerEmploymentStatus.Available;
+                if (!cancelled) w.completedProjectsCount++;
+                if (!_availableMarketPool.Exists(m => m.workerId == w.workerId))
+                    _availableMarketPool.Add(w);
+            }
+            if (autoSaveChanges) SaveWorkerState();
+            EventBus.Publish(new WorkersUpdatedEvent());
+        }
+
         public WorkerSystemSaveData ExportSystemSaveData()
         {
             var data = new WorkerSystemSaveData
