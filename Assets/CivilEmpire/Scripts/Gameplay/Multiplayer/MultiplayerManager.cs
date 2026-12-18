@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using CivilEmpire.Construction;
 using CivilEmpire.Core;
 using CivilEmpire.Economy;
 using CivilEmpire.Land;
+using CivilEmpire.Market;
 using CivilEmpire.Network;
 using CivilEmpire.Workers;
 using UnityEngine;
@@ -131,10 +133,24 @@ namespace CivilEmpire.Multiplayer
                 ? $"{_activeProvider.ProviderDisplayName}: {_activeProvider.ConfigurationStatusMessage}"
                 : $"Selected {_activeProvider.ProviderDisplayName}";
             LastStatusMessage = statusMessage;
+            ResetOnlineFeatureCaches(kind);
             EventBus.Publish(new MultiplayerSessionChangedEvent(_activeProvider.ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, statusMessage));
             var syncCtrl = FindAnyObjectByType<NetworkPlayerSyncController>();
             syncCtrl?.BindProviderEvents();
             return !_activeProvider.RequiresConfiguration;
+        }
+
+        private void ResetOnlineFeatureCaches(MultiplayerProviderKind kind)
+        {
+            _contracts.Clear();
+            if (kind == MultiplayerProviderKind.LocalSimulation)
+            {
+                SeedLocalContracts();
+            }
+            FindAnyObjectByType<CoopConstructionManager>()?.ResetModeScopedState();
+            FindAnyObjectByType<PlayerTradingService>()?.ResetModeScopedState();
+            FindAnyObjectByType<OnlineJobsMarketplaceService>()?.ResetModeScopedState();
+            FindAnyObjectByType<SocialAndCompanyService>()?.ResetModeScopedState();
         }
 
         private void OnDestroy()
@@ -167,7 +183,24 @@ namespace CivilEmpire.Multiplayer
                 LastStatusMessage = msg;
                 if (ok && authService != null && _activeProvider.ProviderKind == MultiplayerProviderKind.LocalSimulation)
                     authService.MarkLocalSimulationAuthenticated(prof.username);
+                else if (ok && _activeProvider.IsLiveNetworkProvider)
+                    SyncAuthoritativeServerSnapshot();
                 onDone?.Invoke(ok, msg);
+            });
+        }
+
+        public void SyncAuthoritativeServerSnapshot()
+        {
+            if (apiClient == null || !apiClient.IsOnline || !apiClient.HasAuthToken) return;
+            apiClient.GetJson("/economy/me", (ok, json) =>
+            {
+                if (!ok || string.IsNullOrEmpty(json)) return;
+                var dto = JsonUtility.FromJson<AuthLoginResponse>(json);
+                if (dto != null)
+                {
+                    economy?.ApplyServerSnapshot(dto.cashBalance, dto.creditScore, dto.xp);
+                    workers?.SetAuthoritativeUnlockedSlots(dto.unlockedWorkerSlots);
+                }
             });
         }
 
@@ -234,7 +267,11 @@ namespace CivilEmpire.Multiplayer
             {
                 if (_activeProvider.ProviderKind == MultiplayerProviderKind.NestBackendRestWs && (apiClient == null || !apiClient.IsOnline))
                 {
-                    _activeProvider = _providers[MultiplayerProviderKind.LocalSimulation];
+                    // Never silently swap to LocalSimulation and masquerade as live multiplayer
+                    LastStatusMessage = "Live backend unreachable — stay in disconnected state or switch explicitly to [SIMULATED].";
+                    IsInMultiplayerSession = false;
+                    EventBus.Publish(new MultiplayerSessionChangedEvent(_activeProvider.ConnectionPhase, string.Empty, LastStatusMessage));
+                    return;
                 }
                 var prof = authService != null ? authService.CurrentProfile : new PlayerOnlineProfile();
                 _activeProvider.ConnectAndAuthenticate(prof, apiClient != null ? apiClient.BaseUrl : null, (_, _) => { });
@@ -252,7 +289,7 @@ namespace CivilEmpire.Multiplayer
                 }
             });
 
-            RegisterRoomPeerWorkers();
+            if (IsSimulatedSession) RegisterRoomPeerWorkers();
             RefreshContractsFromServer();
         }
 
@@ -280,6 +317,14 @@ namespace CivilEmpire.Multiplayer
                 {
                     _currentBackoffSeconds = 3f;
                     IsInMultiplayerSession = _activeProvider.ActiveRoom != null;
+                    if (_activeProvider.IsLiveNetworkProvider)
+                    {
+                        SyncAuthoritativeServerSnapshot();
+                        FindAnyObjectByType<CoopConstructionManager>()?.RefreshProjects();
+                        FindAnyObjectByType<PlayerTradingService>()?.RefreshMarketplace();
+                        FindAnyObjectByType<OnlineJobsMarketplaceService>()?.RefreshAllFromBackend();
+                        FindAnyObjectByType<SocialAndCompanyService>()?.RefreshAll();
+                    }
                 }
                 onDone?.Invoke(ok, msg);
             });

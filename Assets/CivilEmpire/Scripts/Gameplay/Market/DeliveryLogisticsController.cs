@@ -17,7 +17,9 @@ namespace CivilEmpire.Market
 
         private MaterialsMarketManager _market;
         private LandManager _land;
-        private float _stockRefreshTimer;
+        private bool _pilesDirty = true;
+        private readonly HashSet<string> _reusableActiveIds = new();
+        private readonly List<string> _reusableRemoveIds = new();
 
         private static readonly Vector3 DepotOrigin = new(-20f, 0.05f, -12f);
 
@@ -46,7 +48,7 @@ namespace CivilEmpire.Market
         }
 
         private void OnDeliveriesChanged(DeliveriesUpdatedEvent _) => SyncDeliveryTrucks();
-        private void OnInventoryChanged(InventoryUpdatedEvent _) => RebuildAllSiteMaterialPiles();
+        private void OnInventoryChanged(InventoryUpdatedEvent _) => _pilesDirty = true;
 
         private void Update()
         {
@@ -56,10 +58,9 @@ namespace CivilEmpire.Market
 
             SyncDeliveryTrucks();
 
-            _stockRefreshTimer += Time.deltaTime;
-            if (_stockRefreshTimer >= 1.5f)
+            if (_pilesDirty)
             {
-                _stockRefreshTimer = 0f;
+                _pilesDirty = false;
                 RebuildAllSiteMaterialPiles();
             }
         }
@@ -69,7 +70,8 @@ namespace CivilEmpire.Market
         public void SyncDeliveryTrucks()
         {
             if (_market == null) return;
-            var activeIds = new HashSet<string>();
+            if (_market.Orders.Count == 0 && _activeTrucks.Count == 0) return;
+            _reusableActiveIds.Clear();
 
             for (int i = 0; i < _market.Orders.Count; i++)
             {
@@ -81,7 +83,7 @@ namespace CivilEmpire.Market
                     continue;
                 }
 
-                activeIds.Add(ord.orderId);
+                _reusableActiveIds.Add(ord.orderId);
                 if (!_activeTrucks.TryGetValue(ord.orderId, out var truck) || truck == null)
                 {
                     truck = SpawnDeliveryTruck(ord);
@@ -110,14 +112,14 @@ namespace CivilEmpire.Market
                 }
             }
 
-            var toRemove = new List<string>();
+            _reusableRemoveIds.Clear();
             foreach (var kv in _activeTrucks)
             {
-                if (!activeIds.Contains(kv.Key)) toRemove.Add(kv.Key);
+                if (!_reusableActiveIds.Contains(kv.Key)) _reusableRemoveIds.Add(kv.Key);
             }
-            for (int i = 0; i < toRemove.Count; i++)
+            for (int i = 0; i < _reusableRemoveIds.Count; i++)
             {
-                string id = toRemove[i];
+                string id = _reusableRemoveIds[i];
                 if (_activeTrucks[id] != null) Destroy(_activeTrucks[id]);
                 _activeTrucks.Remove(id);
             }

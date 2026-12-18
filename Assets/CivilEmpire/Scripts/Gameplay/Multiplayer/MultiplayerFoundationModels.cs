@@ -201,7 +201,7 @@ namespace CivilEmpire.Multiplayer
     {
         public int schemaVersion = 1;
         public string preferredProvider = MultiplayerProviderKind.NestBackendRestWs.ToString();
-        public string serverBaseUrl = "http://127.0.0.1:4000/api/v1";
+        public string serverBaseUrl = CivilEmpire.Network.BackendApiClient.GetBuildDefaultApiUrl();
         public string lastAccountEmail = string.Empty;
         public string authProvider = "guest";
         public bool autoReconnect = true;

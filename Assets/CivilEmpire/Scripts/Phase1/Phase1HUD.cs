@@ -45,6 +45,7 @@ namespace CivilEmpire.Phase1
 
         private float _toastTimer;
         private string _customToast;
+        private float _playerRefreshTimer;
 
         private static Font UiFont => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
@@ -87,7 +88,15 @@ namespace CivilEmpire.Phase1
                     SetProximityText(_player != null ? _player.FocusedTarget : null);
                 }
             }
-            if (_player != null) RefreshPlayerInfo();
+            if (_player != null)
+            {
+                _playerRefreshTimer += Time.deltaTime;
+                if (_playerRefreshTimer >= 0.25f)
+                {
+                    _playerRefreshTimer = 0f;
+                    RefreshPlayerInfo();
+                }
+            }
         }
 
         private void BuildHud()
@@ -320,7 +329,7 @@ namespace CivilEmpire.Phase1
             if (_moneyLocationText != null)
             {
                 string plotNav = _player.GetNearestPlotNavigationSummary();
-                _moneyLocationText.text = $"<color=#6CE59A>$150,000</color>  |  {_player.CurrentLocationName}  •  {plotNav}";
+                _moneyLocationText.text = $"<color=#F5C451>[OFFLINE / PHASE 1]</color>  |  {_player.CurrentLocationName}  •  {plotNav}";
             }
         }
 

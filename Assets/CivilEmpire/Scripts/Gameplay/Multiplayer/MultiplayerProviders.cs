@@ -298,10 +298,14 @@ namespace CivilEmpire.Multiplayer
             EventBus.Publish(new MultiplayerSessionChangedEvent(ConnectionPhase, ActiveRoom?.roomId ?? string.Empty, $"Disconnected: {reason}. Reconnecting..."));
         }
 
+        private int _consecutiveReconnectFailures;
+        private const int MaxAutoReconnectAttempts = 5;
+
         public void TryReconnect(Action<bool, string> onComplete)
         {
             if (_api == null || !_api.HasAuthToken)
             {
+                ConnectionPhase = NetworkConnectionPhase.Disconnected;
                 onComplete?.Invoke(false, "Cannot reconnect without valid session token.");
                 return;
             }
@@ -311,6 +315,7 @@ namespace CivilEmpire.Multiplayer
             {
                 if (ok)
                 {
+                    _consecutiveReconnectFailures = 0;
                     ConnectionPhase = ActiveRoom != null ? NetworkConnectionPhase.JoinedRoom : NetworkConnectionPhase.ConnectedOnline;
                     if (_localProfile != null)
                     {
@@ -323,8 +328,11 @@ namespace CivilEmpire.Multiplayer
                 }
                 else
                 {
-                    ConnectionPhase = NetworkConnectionPhase.Disconnected;
-                    onComplete?.Invoke(false, "Reconnect failed.");
+                    _consecutiveReconnectFailures++;
+                    ConnectionPhase = _consecutiveReconnectFailures >= MaxAutoReconnectAttempts
+                        ? NetworkConnectionPhase.Disconnected
+                        : NetworkConnectionPhase.Reconnecting;
+                    onComplete?.Invoke(false, $"Reconnect attempt {_consecutiveReconnectFailures}/{MaxAutoReconnectAttempts} failed.");
                 }
             }, enqueueIfOffline: false);
         }

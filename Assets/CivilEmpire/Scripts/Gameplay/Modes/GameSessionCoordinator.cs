@@ -53,17 +53,34 @@ namespace CivilEmpire.Modes
 
         private void Start()
         {
-            LoadLocalAutosaveIfAny();
-            if (apiClient != null)
+            bool liveMultiplayerActive = multiplayer != null && !multiplayer.IsSimulatedSession &&
+                (multiplayer.AuthService != null && multiplayer.AuthService.IsAuthenticated);
+
+            if (!liveMultiplayerActive)
             {
-                apiClient.AuthenticateGuestOrFirebase("CivilBuilder", null, (ok, resp) =>
+                LoadLocalAutosaveIfAny();
+            }
+
+            // Never clobber an explicit registered session with anonymous CivilBuilder guest auth
+            bool hasRegisteredEmail = multiplayer?.AuthService != null &&
+                !string.IsNullOrWhiteSpace(multiplayer.AuthService.SaveConfig.lastAccountEmail);
+            if (apiClient != null && !hasRegisteredEmail && !liveMultiplayerActive &&
+                (multiplayer == null || multiplayer.ActiveProviderKind == MultiplayerProviderKind.NestBackendRestWs))
+            {
+                // Preserve existing guest session only when backend is intentionally queried; do not overwrite server state offline
+                if (multiplayer != null && !multiplayer.IsSimulatedSession && apiClient.HasAuthToken)
                 {
-                    if (ok && resp != null)
+                    apiClient.GetJson("/economy/me", (ok, json) =>
                     {
-                        if (economy != null) economy.ApplyServerSnapshot(resp.cashBalance, resp.creditScore, resp.xp);
-                        if (workers != null) workers.SetAuthoritativeUnlockedSlots(resp.unlockedWorkerSlots);
-                    }
-                });
+                        if (!ok || string.IsNullOrEmpty(json)) return;
+                        var resp = JsonUtility.FromJson<AuthLoginResponse>(json);
+                        if (resp != null)
+                        {
+                            if (economy != null) economy.ApplyServerSnapshot(resp.cashBalance, resp.creditScore, resp.xp);
+                            if (workers != null) workers.SetAuthoritativeUnlockedSlots(resp.unlockedWorkerSlots);
+                        }
+                    });
+                }
             }
         }
 
@@ -99,20 +116,28 @@ namespace CivilEmpire.Modes
         public void SaveSession()
         {
             if (economy == null || _localSave == null) return;
-            var snap = new GameSnapshotDto
-            {
-                companyName = economy.CompanyName,
-                mode = economy.ActiveMode.ToString(),
-                cashBalance = economy.CashBalance,
-                creditScore = economy.CreditScore,
-                playerXp = economy.PlayerXp,
-                completedBuildings = economy.CompletedBuildings,
-                unlockedWorkerSlots = workers != null ? workers.UnlockedSlots : EconomyMath.BaseFreeWorkerSlots,
-                savedUtc = DateTime.UtcNow.ToString("O")
-            };
-            _localSave.SaveJson("autosave", JsonUtility.ToJson(snap));
+            bool isLiveMode = economy.ActiveMode == GameModeType.Multiplayer ||
+                (multiplayer != null && !multiplayer.IsSimulatedSession && apiClient != null && apiClient.HasAuthToken);
 
-            if (apiClient != null && apiClient.IsOnline)
+            // Never let offline autosave snapshots overwrite or mix with live backend authoritative state
+            if (!isLiveMode)
+            {
+                var snap = new GameSnapshotDto
+                {
+                    companyName = economy.CompanyName,
+                    mode = economy.ActiveMode.ToString(),
+                    cashBalance = economy.CashBalance,
+                    creditScore = economy.CreditScore,
+                    playerXp = economy.PlayerXp,
+                    completedBuildings = economy.CompletedBuildings,
+                    unlockedWorkerSlots = workers != null ? workers.UnlockedSlots : EconomyMath.BaseFreeWorkerSlots,
+                    savedUtc = DateTime.UtcNow.ToString("O")
+                };
+                _localSave.SaveJson("autosave", JsonUtility.ToJson(snap));
+                return;
+            }
+
+            if (apiClient != null && apiClient.IsOnline && apiClient.HasAuthToken)
             {
                 var sync = new AutosavePayload
                 {
@@ -121,9 +146,9 @@ namespace CivilEmpire.Modes
                     role = "OwnerEngineer",
                     clientCashEstimate = economy.CashBalance,
                     completedBuildings = economy.CompletedBuildings,
-                    clientTimestampUtc = snap.savedUtc
+                    clientTimestampUtc = DateTime.UtcNow.ToString("O")
                 };
-                apiClient.PostAction("/player/autosave", sync);
+                apiClient.PostAction("/player/autosave", sync, null, enqueueIfOffline: false);
             }
         }
 
@@ -132,11 +157,12 @@ namespace CivilEmpire.Modes
             if (_localSave == null || !_localSave.TryLoadJson("autosave", out string json)) return;
             var snap = JsonUtility.FromJson<GameSnapshotDto>(json);
             if (snap == null || economy == null) return;
+            if (Enum.TryParse(snap.mode, out GameModeType parsedMode) && parsedMode == GameModeType.Multiplayer) return;
 
             economy.SetCompanyName(snap.companyName);
-            if (Enum.TryParse(snap.mode, out GameModeType parsedMode))
+            if (Enum.TryParse(snap.mode, out GameModeType modeVal))
             {
-                economy.ResetForMode(parsedMode);
+                economy.ResetForMode(modeVal);
             }
             economy.ApplyServerSnapshot(snap.cashBalance, snap.creditScore, snap.playerXp);
             if (workers != null) workers.SetAuthoritativeUnlockedSlots(snap.unlockedWorkerSlots);

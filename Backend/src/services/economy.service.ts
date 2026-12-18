@@ -1,22 +1,26 @@
-import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Optional, Injectable, BadRequestException, ForbiddenException, InternalServerErrorException, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
-import { Optional } from '@nestjs/common';
+import { isPostgresRequired } from '../config/env.config';
 import {
+  AdRewardClaimEntity,
   AntiCheatEventEntity,
   ContractEntity,
+  IdempotencyRecordEntity,
   InventoryEntity,
   LandPlotEntity,
   LoanEntity,
   OwnershipCertificateEntity,
   PlayerEntity,
+  SecurityAuditLogEntity,
   TransactionRecordEntity,
 } from '../database/entities';
 import { BASE_MATERIAL_PRICES, SIX_BANKS, calculateMonthlyEmi } from './domain-constants';
 import { RedisCacheService } from './redis-cache.service';
 
 @Injectable()
-export class EconomyService {
+export class EconomyService implements OnModuleInit {
+  private readonly logger = new Logger(EconomyService.name);
   // In-memory store used when TypeORM DB is not attached (e.g. unit tests or offline dev)
   private readonly memPlayers = new Map<string, PlayerEntity>();
   private readonly memPlots = new Map<string, LandPlotEntity>();
@@ -26,6 +30,9 @@ export class EconomyService {
   private readonly memTransactions: TransactionRecordEntity[] = [];
   private readonly memCertificates: OwnershipCertificateEntity[] = [];
   private readonly memAntiCheat: AntiCheatEventEntity[] = [];
+  private readonly memAdClaims = new Set<string>();
+  private readonly memSecurityAudits: SecurityAuditLogEntity[] = [];
+  private readonly memStartingBalance = 150_000;
 
   constructor(
     private readonly redis: RedisCacheService,
@@ -38,12 +45,50 @@ export class EconomyService {
     @Optional() @InjectRepository(TransactionRecordEntity) private readonly txRepo?: Repository<TransactionRecordEntity>,
     @Optional() @InjectRepository(OwnershipCertificateEntity) private readonly certRepo?: Repository<OwnershipCertificateEntity>,
     @Optional() @InjectRepository(AntiCheatEventEntity) private readonly antiCheatRepo?: Repository<AntiCheatEventEntity>,
+    @Optional() @InjectRepository(AdRewardClaimEntity) private readonly adClaimRepo?: Repository<AdRewardClaimEntity>,
+    @Optional() @InjectRepository(IdempotencyRecordEntity) private readonly idemRepo?: Repository<IdempotencyRecordEntity>,
+    @Optional() @InjectRepository(SecurityAuditLogEntity) private readonly auditRepo?: Repository<SecurityAuditLogEntity>,
   ) {
     this.seedDefaults();
   }
 
   private get useDb(): boolean {
-    return Boolean(this.dataSource && this.dataSource.isInitialized && this.playerRepo);
+    const ready = Boolean(this.dataSource && this.dataSource.isInitialized && this.playerRepo);
+    if (!ready && isPostgresRequired()) {
+      throw new InternalServerErrorException('USE_POSTGRES=true but EconomyService PostgreSQL repository is uninitialized.');
+    }
+    if (ready && isPostgresRequired()) {
+      // ok
+    }
+    return ready;
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (!this.useDb || !this.plotRepo || !this.contractRepo) return;
+    await this.seedDatabaseIfMissing();
+  }
+
+  async seedDatabaseIfMissing(): Promise<void> {
+    if (!this.useDb || !this.plotRepo || !this.contractRepo) return;
+    for (const p of this.memPlots.values()) {
+      await this.plotRepo
+        .createQueryBuilder()
+        .insert()
+        .into(LandPlotEntity)
+        .values(p)
+        .orIgnore()
+        .execute();
+    }
+    for (const c of this.memContracts.values()) {
+      await this.contractRepo
+        .createQueryBuilder()
+        .insert()
+        .into(ContractEntity)
+        .values(c)
+        .orIgnore()
+        .execute();
+    }
+    this.logger.log(`Verified seeded civic plots (${this.memPlots.size}) & contracts (${this.memContracts.size}) in PostgreSQL.`);
   }
 
   private seedDefaults(): void {
@@ -178,16 +223,60 @@ export class EconomyService {
     return p;
   }
 
-  async adminGrantCash(playerId: string, delta: number): Promise<PlayerEntity> {
+  async adminGrantCash(playerId: string, delta: number, reason = 'Admin balance adjustment'): Promise<PlayerEntity> {
+    const cleanDelta = Math.round(Number(delta) * 100) / 100;
+    if (!Number.isFinite(cleanDelta) || cleanDelta === 0) {
+      throw new BadRequestException('Invalid grant/adjustment amount.');
+    }
+    const txId = `ADM-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const p = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!p) throw new BadRequestException('Player not found');
+        p.cashBalance = Math.max(0, Math.round((p.cashBalance + cleanDelta) * 100) / 100);
+        await mgr.save(p);
+        await mgr.save(
+          TransactionRecordEntity,
+          mgr.create(TransactionRecordEntity, {
+            transactionId: txId,
+            playerId: p.id,
+            type: cleanDelta >= 0 ? 'CREDIT' : 'DEBIT',
+            amount: Math.abs(cleanDelta),
+            balanceAfter: p.cashBalance,
+            reason: (reason || 'Admin balance adjustment').slice(0, 120),
+            plotId: null,
+            idempotencyKey: null,
+          }),
+        );
+        await this.recordSecurityAudit(p.id, 'ADMIN_CASH_ADJUST', 'INFO', `${cleanDelta >= 0 ? '+' : ''}${cleanDelta}: ${reason}`);
+        return p;
+      });
+    }
+
     const p = await this.getPlayer(playerId);
-    p.cashBalance = Math.max(0, Math.round((p.cashBalance + delta) * 100) / 100);
-    if (this.useDb && this.playerRepo) await this.playerRepo.save(p);
+    p.cashBalance = Math.max(0, Math.round((p.cashBalance + cleanDelta) * 100) / 100);
+    this.memTransactions.push({
+      transactionId: txId,
+      playerId: p.id,
+      type: cleanDelta >= 0 ? 'CREDIT' : 'DEBIT',
+      amount: Math.abs(cleanDelta),
+      balanceAfter: p.cashBalance,
+      reason: (reason || 'Admin balance adjustment').slice(0, 120),
+      plotId: null,
+      idempotencyKey: null,
+      createdAt: new Date(),
+    });
+    await this.recordSecurityAudit(p.id, 'ADMIN_CASH_ADJUST', 'INFO', `${cleanDelta >= 0 ? '+' : ''}${cleanDelta}: ${reason}`);
     return p;
   }
 
   async purchasePlot(playerId: string, plotId: string, idempotencyKey?: string): Promise<LandPlotEntity> {
     if (idempotencyKey && !(await this.redis.checkIdempotency(idempotencyKey))) {
       throw new BadRequestException('Duplicate transaction blocked');
+    }
+    if (idempotencyKey && this.useDb && this.txRepo) {
+      const existingTx = await this.txRepo.findOne({ where: { idempotencyKey } });
+      if (existingTx) throw new BadRequestException('Duplicate transaction blocked');
     }
 
     const txId = `TX-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -296,18 +385,69 @@ export class EconomyService {
   }
 
   async takeLoan(playerId: string, bankId: string, amount: number, months: number): Promise<LoanEntity> {
-    const player = await this.getPlayer(playerId);
     const bank = SIX_BANKS.find((b) => b.bankId === bankId);
     if (!bank) throw new BadRequestException('Unknown bank');
+    if (!Number.isFinite(amount) || amount <= 0 || amount > bank.maxLoanAmount) {
+      throw new BadRequestException('Invalid loan amount');
+    }
+    if (!Number.isInteger(months) || months <= 0 || months > bank.maxTenorMonths) {
+      throw new BadRequestException('Invalid tenor');
+    }
+
+    const emi = calculateMonthlyEmi(amount, bank.annualInterestRatePercent, months);
+    const loanId = `LN-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!player) throw new BadRequestException('Player not found');
+        if (player.isFrozen) throw new ForbiddenException('Account frozen by administrator');
+        if (player.creditScore < bank.minCreditScore) {
+          throw new BadRequestException(`Credit score ${player.creditScore} below ${bank.minCreditScore}`);
+        }
+        const activeCount = await mgr.count(LoanEntity, { where: { playerId, isClosed: false } });
+        if (activeCount >= 5) {
+          throw new BadRequestException('Maximum active loan limit (5) reached.');
+        }
+        player.cashBalance = Math.round((player.cashBalance + amount) * 100) / 100;
+        await mgr.save(player);
+
+        const loan = mgr.create(LoanEntity, {
+          loanId,
+          playerId,
+          bankId: bank.bankId,
+          bankName: bank.bankName,
+          principal: amount,
+          annualInterestRate: bank.annualInterestRatePercent,
+          totalMonths: months,
+          remainingMonths: months,
+          monthlyEmi: emi,
+          remainingPrincipal: amount,
+          missedPayments: 0,
+          isClosed: false,
+        });
+        await mgr.save(loan);
+
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: `TX-${loanId}`,
+          playerId,
+          type: 'CREDIT',
+          amount,
+          balanceAfter: player.cashBalance,
+          reason: `Loan Disbursement: ${bank.bankName}`,
+          plotId: null,
+          idempotencyKey: null,
+        }));
+        return loan;
+      });
+    }
+
+    const player = await this.getPlayer(playerId);
     if (player.creditScore < bank.minCreditScore) {
       throw new BadRequestException(`Credit score ${player.creditScore} below ${bank.minCreditScore}`);
     }
-    if (amount <= 0 || amount > bank.maxLoanAmount) throw new BadRequestException('Invalid loan amount');
-    if (months <= 0 || months > bank.maxTenorMonths) throw new BadRequestException('Invalid tenor');
-
-    const emi = calculateMonthlyEmi(amount, bank.annualInterestRatePercent, months);
     const loan: LoanEntity = {
-      loanId: `LN-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      loanId,
       playerId,
       bankId: bank.bankId,
       bankName: bank.bankName,
@@ -320,35 +460,66 @@ export class EconomyService {
       missedPayments: 0,
       isClosed: false,
     };
-
     player.cashBalance += amount;
-    if (this.useDb && this.playerRepo && this.loanRepo) {
-      await this.playerRepo.save(player);
-      return this.loanRepo.save(loan);
-    }
     this.memLoans.set(loan.loanId, loan);
+    this.memTransactions.push({
+      transactionId: `TX-${loanId}`,
+      playerId,
+      type: 'CREDIT',
+      amount,
+      balanceAfter: player.cashBalance,
+      reason: `Loan Disbursement: ${bank.bankName}`,
+      plotId: null,
+      idempotencyKey: null,
+      createdAt: new Date(),
+    });
     return loan;
   }
 
   async buyMaterial(playerId: string, materialType: string, quantity: number): Promise<{ cashBalance: number; quantity: number }> {
     const basePrice = BASE_MATERIAL_PRICES[materialType];
-    if (!basePrice || quantity <= 0 || quantity > 5000) {
-      throw new BadRequestException('Invalid material or quantity');
+    if (!basePrice || !Number.isInteger(quantity) || quantity <= 0 || quantity > 5000) {
+      throw new BadRequestException('Invalid material or integer quantity (1..5000)');
+    }
+    const totalCost = Math.round(basePrice * quantity * 100) / 100;
+
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!player) throw new BadRequestException('Player not found');
+        if (player.isFrozen) throw new ForbiddenException('Account frozen by administrator');
+        if (player.cashBalance < totalCost) throw new BadRequestException('Insufficient funds');
+
+        player.cashBalance = Math.round((player.cashBalance - totalCost) * 100) / 100;
+        await mgr.save(player);
+
+        let inv = await mgr.findOne(InventoryEntity, {
+          where: { playerId, materialType },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!inv) {
+          inv = mgr.create(InventoryEntity, { playerId, materialType, quantity: 0 });
+        }
+        inv.quantity += quantity;
+        await mgr.save(inv);
+
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: `MAT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+          playerId,
+          type: 'DEBIT',
+          amount: totalCost,
+          balanceAfter: player.cashBalance,
+          reason: `Official Supply Purchase: ${quantity}x ${materialType}`,
+          plotId: null,
+          idempotencyKey: null,
+        }));
+        return { cashBalance: player.cashBalance, quantity: inv.quantity };
+      });
     }
 
     const player = await this.getPlayer(playerId);
-    const totalCost = Math.round(basePrice * quantity * 100) / 100;
     if (player.cashBalance < totalCost) throw new BadRequestException('Insufficient funds');
-
     player.cashBalance = Math.round((player.cashBalance - totalCost) * 100) / 100;
-    if (this.useDb && this.playerRepo && this.invRepo) {
-      await this.playerRepo.save(player);
-      let inv = await this.invRepo.findOne({ where: { playerId, materialType } });
-      if (!inv) inv = this.invRepo.create({ playerId, materialType, quantity: 0 });
-      inv.quantity += quantity;
-      await this.invRepo.save(inv);
-      return { cashBalance: player.cashBalance, quantity: inv.quantity };
-    }
 
     let map = this.memInventory.get(playerId);
     if (!map) {
@@ -357,37 +528,95 @@ export class EconomyService {
     }
     const nextQty = (map.get(materialType) || 0) + quantity;
     map.set(materialType, nextQty);
+    this.memTransactions.push({
+      transactionId: `MAT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      playerId,
+      type: 'DEBIT',
+      amount: totalCost,
+      balanceAfter: player.cashBalance,
+      reason: `Official Supply Purchase: ${quantity}x ${materialType}`,
+      plotId: null,
+      idempotencyKey: null,
+      createdAt: new Date(),
+    });
     return { cashBalance: player.cashBalance, quantity: nextQty };
   }
 
-  async verifyRewardedAdSlot(playerId: string, ssvNonce: string): Promise<{ unlockedWorkerSlots: number }> {
-    if (!ssvNonce || ssvNonce.length < 8) throw new BadRequestException('Invalid SSV nonce');
-    if (!(await this.redis.checkIdempotency(`ad:${ssvNonce}`))) {
-      await this.recordAntiCheat(playerId, 'AD_REPLAY_ATTEMPT', 'HIGH', `Duplicate ad SSV nonce ${ssvNonce}`);
+  async verifyRewardedAdSlot(playerId: string, ssvNonce: string, adUnitId = 'rewarded-slot'): Promise<{ unlockedWorkerSlots: number }> {
+    const cleanNonce = (ssvNonce || '').trim();
+    if (!cleanNonce || cleanNonce.length < 8 || cleanNonce.length > 96) {
+      throw new BadRequestException('Invalid SSV nonce');
+    }
+    if (process.env.ADMOB_STRICT_SSV === 'true') {
+      throw new ForbiddenException('Rewarded slot verification requires external Google AdMob SSV callback when ADMOB_STRICT_SSV=true.');
+    }
+
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const existingClaim = await mgr.findOne(AdRewardClaimEntity, { where: { nonce: cleanNonce } });
+        if (existingClaim) {
+          await this.recordAntiCheat(playerId, 'AD_REPLAY_ATTEMPT', 'HIGH', `Duplicate persistent ad SSV nonce ${cleanNonce}`);
+          throw new BadRequestException('Reward already claimed');
+        }
+        const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!player) throw new BadRequestException('Player not found');
+        if (player.isFrozen) throw new ForbiddenException('Account frozen by administrator');
+        if (player.unlockedWorkerSlots >= 12) {
+          throw new BadRequestException('Maximum 12 worker slots reached');
+        }
+        await mgr.save(
+          AdRewardClaimEntity,
+          mgr.create(AdRewardClaimEntity, {
+            nonce: cleanNonce,
+            playerId,
+            adUnitId: (adUnitId || 'rewarded-slot').slice(0, 96),
+            slotsGranted: 1,
+            claimedUtc: new Date().toISOString(),
+          }),
+        );
+        player.unlockedWorkerSlots += 1;
+        await mgr.save(player);
+        return { unlockedWorkerSlots: player.unlockedWorkerSlots };
+      });
+    }
+
+    if (this.memAdClaims.has(cleanNonce) || !(await this.redis.checkIdempotencyScoped('ad', cleanNonce, 86400))) {
+      await this.recordAntiCheat(playerId, 'AD_REPLAY_ATTEMPT', 'HIGH', `Duplicate ad SSV nonce ${cleanNonce}`);
       throw new BadRequestException('Reward already claimed');
     }
     const player = await this.getPlayer(playerId);
     if (player.unlockedWorkerSlots >= 12) {
       throw new BadRequestException('Maximum 12 worker slots reached');
     }
+    this.memAdClaims.add(cleanNonce);
     player.unlockedWorkerSlots += 1;
-    if (this.useDb && this.playerRepo) await this.playerRepo.save(player);
     return { unlockedWorkerSlots: player.unlockedWorkerSlots };
   }
 
   async handleAutosave(playerId: string, clientCashEstimate: number, gameMode: string, role: string): Promise<PlayerEntity> {
     const player = await this.getPlayer(playerId);
-    // Server-authoritative anti-cheat check: reject wildly inflated client cash estimates in Career mode
-    if (gameMode === 'Career' && clientCashEstimate > player.cashBalance + 500_000) {
+    // Server-authoritative anti-cheat check: reject cash tampering and NEVER let client switch mode out of Career
+    if (Number.isFinite(clientCashEstimate) && player.gameMode === 'Career' && clientCashEstimate > player.cashBalance + 500_000) {
       await this.recordAntiCheat(
         playerId,
         'CASH_TAMPER_SUSPECTED',
         'CRITICAL',
         `Client reported $${clientCashEstimate} vs authoritative $${player.cashBalance}`,
       );
+    } else if (player.gameMode === 'Career' && gameMode && gameMode !== 'Career') {
+      await this.recordAntiCheat(
+        playerId,
+        'MODE_DOWNGRADE_ATTEMPT',
+        'HIGH',
+        `Client attempted to switch mode from '${player.gameMode}' to '${gameMode}' via autosave`,
+      );
     }
-    player.gameMode = gameMode;
-    player.role = role;
+    if (!player.gameMode && gameMode) {
+      player.gameMode = String(gameMode).slice(0, 32);
+    }
+    if (role && !player.role) {
+      player.role = String(role).slice(0, 32);
+    }
     if (this.useDb && this.playerRepo) await this.playerRepo.save(player);
     return player;
   }
@@ -398,44 +627,113 @@ export class EconomyService {
   }
 
   async createContract(playerId: string, body: Partial<ContractEntity>): Promise<ContractEntity> {
+    const budget = Math.round(Number(body.rewardBudget || 0) * 100) / 100;
+    if (!Number.isFinite(budget) || budget <= 0) {
+      throw new BadRequestException('Invalid escrow budget');
+    }
+    const contractId = `CTR-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+    const plotId = (body.plotId || 'PLOT-COM-01').trim();
+
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!player) throw new BadRequestException('Player not found');
+        if (player.isFrozen) throw new ForbiddenException('Account frozen by administrator');
+        if (player.cashBalance < budget) throw new BadRequestException('Insufficient escrow funds');
+
+        const plot = await mgr.findOne(LandPlotEntity, { where: { plotId } });
+        if (plot && plot.ownerId && plot.ownerId !== playerId) {
+          throw new ForbiddenException('Cannot publish construction contract for a plot owned by another player.');
+        }
+
+        player.cashBalance = Math.round((player.cashBalance - budget) * 100) / 100;
+        await mgr.save(player);
+        await mgr.save(
+          TransactionRecordEntity,
+          mgr.create(TransactionRecordEntity, {
+            transactionId: `TX-${contractId}`,
+            playerId,
+            type: 'DEBIT',
+            amount: budget,
+            balanceAfter: player.cashBalance,
+            reason: `Contract Escrow: ${(body.title || 'Co-op Contract').slice(0, 64)}`,
+            plotId,
+            idempotencyKey: null,
+          }),
+        );
+
+        const c = mgr.create(ContractEntity, {
+          contractId,
+          issuerId: playerId,
+          issuerName: player.username,
+          plotId,
+          title: String(body.title || 'Cooperative Construction Contract').slice(0, 120),
+          zone: String(body.zone || 'Commercial').slice(0, 32),
+          rewardBudget: budget,
+          requiredFloors: Math.max(1, Math.min(20, Math.floor(Number(body.requiredFloors || 2)))),
+          winningBidderId: null,
+          winningBidderName: null,
+          winningBidAmount: 0,
+          isCooperative: body.isCooperative ?? true,
+          isCompleted: false,
+        });
+        return mgr.save(ContractEntity, c);
+      });
+    }
+
     const player = await this.getPlayer(playerId);
-    const budget = Number(body.rewardBudget || 0);
-    if (budget <= 0 || player.cashBalance < budget) throw new BadRequestException('Insufficient escrow funds');
-    player.cashBalance -= budget;
+    if (player.cashBalance < budget) throw new BadRequestException('Insufficient escrow funds');
+    const memPlot = this.memPlots.get(plotId);
+    if (memPlot && memPlot.ownerId && memPlot.ownerId !== playerId) {
+      throw new ForbiddenException('Cannot publish construction contract for a plot owned by another player.');
+    }
+    player.cashBalance = Math.round((player.cashBalance - budget) * 100) / 100;
+    this.memTransactions.push({
+      transactionId: `TX-${contractId}`,
+      playerId,
+      type: 'DEBIT',
+      amount: budget,
+      balanceAfter: player.cashBalance,
+      reason: `Contract Escrow: ${body.title || 'Co-op Contract'}`,
+      plotId,
+      idempotencyKey: null,
+      createdAt: new Date(),
+    });
     const c: ContractEntity = {
-      contractId: body.contractId || `CTR-${Math.floor(1000 + Math.random() * 9000)}`,
+      contractId,
       issuerId: playerId,
       issuerName: player.username,
-      plotId: body.plotId || 'PLOT-COM-01',
-      title: body.title || 'Cooperative Construction Contract',
-      zone: body.zone || 'Commercial',
+      plotId,
+      title: String(body.title || 'Cooperative Construction Contract').slice(0, 120),
+      zone: String(body.zone || 'Commercial').slice(0, 32),
       rewardBudget: budget,
-      requiredFloors: body.requiredFloors || 2,
+      requiredFloors: Math.max(1, Math.min(20, Math.floor(Number(body.requiredFloors || 2)))),
       winningBidderId: null,
       winningBidderName: null,
       winningBidAmount: 0,
       isCooperative: body.isCooperative ?? true,
       isCompleted: false,
     };
-    if (this.useDb && this.playerRepo && this.contractRepo) {
-      await this.playerRepo.save(player);
-      return this.contractRepo.save(c);
-    }
     this.memContracts.set(c.contractId, c);
     return c;
   }
 
   async placeBid(playerId: string, contractId: string, bidAmount: number): Promise<ContractEntity> {
+    const cleanBid = Math.round(Number(bidAmount) * 100) / 100;
+    if (!Number.isFinite(cleanBid) || cleanBid <= 0) {
+      throw new BadRequestException('Invalid bid amount');
+    }
     const player = await this.getPlayer(playerId);
     const c = this.useDb && this.contractRepo
       ? await this.contractRepo.findOne({ where: { contractId } })
       : this.memContracts.get(contractId);
     if (!c || c.isCompleted) throw new BadRequestException('Contract unavailable');
-    if (bidAmount <= 0 || bidAmount > c.rewardBudget) throw new BadRequestException('Invalid bid amount');
+    if (c.issuerId === playerId) throw new ForbiddenException('Contract issuer cannot bid on own contract');
+    if (cleanBid > c.rewardBudget) throw new BadRequestException('Invalid bid amount');
 
     c.winningBidderId = player.id;
     c.winningBidderName = player.username;
-    c.winningBidAmount = bidAmount;
+    c.winningBidAmount = cleanBid;
     if (this.useDb && this.contractRepo) return this.contractRepo.save(c);
     return c;
   }
@@ -613,10 +911,18 @@ export class EconomyService {
     if (params.idempotencyKey && !(await this.redis.checkIdempotency(`ptrans:${params.idempotencyKey}`))) {
       throw new BadRequestException('Duplicate financial transaction blocked.');
     }
+    if (params.idempotencyKey && this.useDb && this.txRepo) {
+      const existing = await this.txRepo.findOne({ where: { idempotencyKey: params.idempotencyKey } });
+      if (existing) throw new BadRequestException('Duplicate financial transaction blocked.');
+    }
 
     const txId = `TRD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
     if (this.useDb && this.dataSource) {
       return this.dataSource.transaction(async (mgr) => {
+        const ordered = [params.payerId, params.recipientId].sort();
+        for (const pid of ordered) {
+          await mgr.findOne(PlayerEntity, { where: { id: pid }, lock: { mode: 'pessimistic_write' } });
+        }
         const payer = await mgr.findOne(PlayerEntity, { where: { id: params.payerId }, lock: { mode: 'pessimistic_write' } });
         const recip = await mgr.findOne(PlayerEntity, { where: { id: params.recipientId }, lock: { mode: 'pessimistic_write' } });
         if (!payer || !recip) throw new BadRequestException('Player account missing.');
@@ -708,35 +1014,47 @@ export class EconomyService {
     if (idempotencyKey && !(await this.redis.checkIdempotency(`pdeb:${idempotencyKey}`))) {
       throw new BadRequestException('Duplicate transaction blocked.');
     }
+    const txId = `EQ-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.useDb && this.dataSource) {
+      return this.dataSource.transaction(async (mgr) => {
+        if (idempotencyKey) {
+          const dup = await mgr.findOne(TransactionRecordEntity, { where: { idempotencyKey } });
+          if (dup) throw new BadRequestException('Duplicate transaction blocked.');
+        }
+        const player = await mgr.findOne(PlayerEntity, { where: { id: playerId }, lock: { mode: 'pessimistic_write' } });
+        if (!player) throw new BadRequestException('Player not found.');
+        if (player.isFrozen) throw new ForbiddenException('Account frozen by administrator.');
+        if (player.cashBalance < clean) throw new BadRequestException('Insufficient funds.');
+        player.cashBalance = Math.round((player.cashBalance - clean) * 100) / 100;
+        await mgr.save(player);
+        await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+          transactionId: txId,
+          playerId: player.id,
+          type: 'DEBIT',
+          amount: clean,
+          balanceAfter: player.cashBalance,
+          reason,
+          plotId: null,
+          idempotencyKey: idempotencyKey || null,
+        }));
+        return player.cashBalance;
+      });
+    }
+
     const player = await this.getPlayer(playerId);
     if (player.cashBalance < clean) throw new BadRequestException('Insufficient funds.');
     player.cashBalance = Math.round((player.cashBalance - clean) * 100) / 100;
-    const txId = `EQ-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    if (this.useDb && this.playerRepo && this.txRepo) {
-      await this.playerRepo.save(player);
-      await this.txRepo.save(this.txRepo.create({
-        transactionId: txId,
-        playerId: player.id,
-        type: 'DEBIT',
-        amount: clean,
-        balanceAfter: player.cashBalance,
-        reason,
-        plotId: null,
-        idempotencyKey: idempotencyKey || null,
-      }));
-    } else {
-      this.memTransactions.push({
-        transactionId: txId,
-        playerId: player.id,
-        type: 'DEBIT',
-        amount: clean,
-        balanceAfter: player.cashBalance,
-        reason,
-        plotId: null,
-        idempotencyKey: idempotencyKey || null,
-        createdAt: new Date(),
-      });
-    }
+    this.memTransactions.push({
+      transactionId: txId,
+      playerId: player.id,
+      type: 'DEBIT',
+      amount: clean,
+      balanceAfter: player.cashBalance,
+      reason,
+      plotId: null,
+      idempotencyKey: idempotencyKey || null,
+      createdAt: new Date(),
+    });
     return player.cashBalance;
   }
 
@@ -755,6 +1073,20 @@ export class EconomyService {
   ): Promise<void> {
     if (this.useDb && this.antiCheatRepo) {
       await this.antiCheatRepo.save(this.antiCheatRepo.create({ playerId, eventType, severity, details }));
+      await this.recordSecurityAudit(playerId, eventType, severity === 'CRITICAL' || severity === 'HIGH' ? 'HIGH' : 'WARN', details);
+
+      // Evidence-based enforcement: never freeze on a single anomaly; require >= 5 HIGH/CRITICAL events in 15 minutes
+      if (severity === 'HIGH' || severity === 'CRITICAL') {
+        const recent = await this.antiCheatRepo.find({ where: { playerId }, order: { createdAt: 'DESC' }, take: 20 });
+        const cutoff = Date.now() - 15 * 60 * 1000;
+        const severeRecent = recent.filter(
+          (r) => (r.severity === 'HIGH' || r.severity === 'CRITICAL') && new Date(r.createdAt).getTime() >= cutoff,
+        );
+        if (severeRecent.length >= 5) {
+          await this.setPlayerFrozen(playerId, true);
+          await this.recordSecurityAudit(playerId, 'AUTO_FREEZE_THRESHOLD', 'HIGH', `Froze player after ${severeRecent.length} severe anti-cheat violations in 15m.`);
+        }
+      }
       return;
     }
     this.memAntiCheat.push({
@@ -765,5 +1097,143 @@ export class EconomyService {
       details,
       createdAt: new Date(),
     });
+    await this.recordSecurityAudit(playerId, eventType, severity === 'CRITICAL' || severity === 'HIGH' ? 'HIGH' : 'WARN', details);
+  }
+
+  async recordSecurityAudit(
+    actorId: string,
+    category: string,
+    severity: 'INFO' | 'WARN' | 'HIGH',
+    summary: string,
+    metadata?: unknown,
+  ): Promise<void> {
+    const entry: SecurityAuditLogEntity = {
+      auditId: `AUD-${Date.now().toString(36)}-${Math.floor(1000 + Math.random() * 8999)}`,
+      actorId: (actorId || 'system').slice(0, 64),
+      category: (category || 'GENERAL').slice(0, 48),
+      severity,
+      summary: (summary || '').slice(0, 240),
+      metadataJson: metadata ? JSON.stringify(metadata) : null,
+      createdAt: new Date(),
+    };
+    if (this.useDb && this.auditRepo) {
+      await this.auditRepo.save(this.auditRepo.create(entry)).catch(() => undefined);
+      return;
+    }
+    this.memSecurityAudits.push(entry);
+  }
+
+  async listSecurityAudits(): Promise<SecurityAuditLogEntity[]> {
+    if (this.useDb && this.auditRepo) {
+      return this.auditRepo.find({ order: { createdAt: 'DESC' }, take: 100 });
+    }
+    return this.memSecurityAudits.slice(-100).reverse();
+  }
+
+  async consumeInventoryForCoop(playerId: string, materialType: string, quantity: number): Promise<number> {
+    const cleanQty = Math.floor(Number(quantity || 0));
+    if (!materialType || cleanQty <= 0) throw new BadRequestException('Invalid material quantity');
+    return this.adjustPlayerInventory(playerId, materialType, -cleanQty);
+  }
+
+  async listInventory(playerId: string): Promise<Array<{ materialType: string; quantity: number }>> {
+    if (this.useDb && this.invRepo) {
+      const rows = await this.invRepo.find({ where: { playerId } });
+      return rows.map((r) => ({ materialType: r.materialType, quantity: r.quantity }));
+    }
+    const map = this.memInventory.get(playerId);
+    if (!map) return [];
+    return Array.from(map.entries()).map(([materialType, quantity]) => ({ materialType, quantity }));
+  }
+
+  async claimPersistentIdempotency(
+    scope: string,
+    playerId: string,
+    idempotencyKey?: string,
+  ): Promise<{ isNew: boolean; cachedResponseJson?: string | null }> {
+    if (!idempotencyKey) return { isNew: true };
+    const cleanScope = scope.slice(0, 48);
+    const cleanKey = idempotencyKey.slice(0, 96);
+    const compositeKey = `${cleanScope}:${playerId}:${cleanKey}`;
+    if (this.useDb && this.idemRepo) {
+      try {
+        await this.idemRepo.insert({
+          compositeKey,
+          scope: cleanScope,
+          playerId,
+          idempotencyKey: cleanKey,
+          responseJson: null,
+        });
+        return { isNew: true };
+      } catch (err: unknown) {
+        if ((err as { code?: string })?.code === '23505') {
+          const existing = await this.idemRepo.findOne({ where: { compositeKey } });
+          return { isNew: false, cachedResponseJson: existing?.responseJson ?? null };
+        }
+        throw err;
+      }
+    }
+    const ok = await this.redis.checkIdempotencyScoped(cleanScope, `${playerId}:${cleanKey}`, 3600);
+    return { isNew: ok };
+  }
+
+  async saveIdempotencyResponse(scope: string, playerId: string, idempotencyKey: string | undefined, payload: unknown): Promise<void> {
+    if (!idempotencyKey || !this.useDb || !this.idemRepo) return;
+    const compositeKey = `${scope.slice(0, 48)}:${playerId}:${idempotencyKey.slice(0, 96)}`;
+    await this.idemRepo.update({ compositeKey }, { responseJson: JSON.stringify(payload) }).catch(() => undefined);
+  }
+
+  async getFinancialReconciliationReport() {
+    const players = await this.listPlayers();
+    const txs = this.useDb && this.txRepo ? await this.txRepo.find() : this.memTransactions;
+    const plots = await this.listPlots();
+    const acEvents = await this.listAntiCheatEvents();
+
+    const byPlayer = new Map<string, { credits: number; debits: number; txCount: number }>();
+    for (const t of txs) {
+      const stat = byPlayer.get(t.playerId) || { credits: 0, debits: 0, txCount: 0 };
+      if (t.type === 'CREDIT') stat.credits += Number(t.amount || 0);
+      else stat.debits += Number(t.amount || 0);
+      stat.txCount += 1;
+      byPlayer.set(t.playerId, stat);
+    }
+
+    const balanceDiscrepancies: Array<{
+      playerId: string;
+      recordedCash: number;
+      expectedFromLedger: number;
+      delta: number;
+      txCount: number;
+    }> = [];
+    const negativeBalances: string[] = [];
+
+    for (const p of players) {
+      if (p.cashBalance < 0) negativeBalances.push(p.id);
+      const stat = byPlayer.get(p.id) || { credits: 0, debits: 0, txCount: 0 };
+      const expected = Math.round((this.memStartingBalance + stat.credits - stat.debits) * 100) / 100;
+      const recorded = Math.round(p.cashBalance * 100) / 100;
+      const delta = Math.round((recorded - expected) * 100) / 100;
+      if (Math.abs(delta) > 0.05) {
+        balanceDiscrepancies.push({
+          playerId: p.id,
+          recordedCash: recorded,
+          expectedFromLedger: expected,
+          delta,
+          txCount: stat.txCount,
+        });
+      }
+    }
+
+    return {
+      generatedAtUtc: new Date().toISOString(),
+      silentAutoCorrectionApplied: false,
+      playersAudited: players.length,
+      transactionsAudited: txs.length,
+      plotsAudited: plots.length,
+      negativeBalances,
+      balanceDiscrepancies,
+      recentAntiCheatCount: acEvents.length,
+      healthy: negativeBalances.length === 0 && balanceDiscrepancies.length === 0,
+    };
   }
 }

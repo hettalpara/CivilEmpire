@@ -119,11 +119,13 @@ namespace CivilEmpire.Tests.PlayMode
                 seqTick = 2
             });
 
-            // Single frame step moves smoothly toward target without instant jump
-            yield return null;
-            float distAfter1Frame = Vector3.Distance(startAvatarPos, avatar.transform.position);
-            Assert.Greater(distAfter1Frame, 0.01f, "Interpolation must move avatar smoothly toward snapshot");
-            Assert.Less(Vector3.Distance(avatar.transform.position, new Vector3(7.5f, 0.25f, 2.5f)), 5.8f);
+            // Smooth multi-frame interpolation moves avatar toward target without instant teleport
+            for (int f = 0; f < 3; f++) yield return null;
+            float distAfterFrames = Vector3.Distance(startAvatarPos, avatar.transform.position);
+            Assert.Greater(distAfterFrames, 0.01f, "Interpolation must move avatar smoothly toward snapshot");
+            float remaining = Vector3.Distance(avatar.transform.position, new Vector3(7.5f, 0.25f, 2.5f));
+            Assert.Less(remaining, 5.8f);
+            Assert.Greater(remaining, 1.0f, "Avatar should interpolate progressively rather than teleporting instantaneously");
             Assert.AreEqual("Jump", avatar.CurrentAnimState);
 
             // Settle onto Work animation over several frames

@@ -993,3 +993,510 @@ export class MarketplaceReviewEntity {
   @CreateDateColumn()
   createdAt: Date;
 }
+
+@Entity('registered_accounts')
+export class RegisteredAccountEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 160, unique: true })
+  emailNormalized: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  username: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  passwordSalt: string;
+
+  @Column({ type: 'varchar', length: 160 })
+  passwordHash: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  createdUtc: string;
+}
+
+@Entity('player_online_profiles')
+export class PlayerOnlineProfileEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  username: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  displayName: string;
+
+  @Column({ type: 'varchar', length: 120, default: '' })
+  companyName: string;
+
+  @Column({ type: 'varchar', length: 48, default: 'CivilEngineer' })
+  primaryProfession: string;
+
+  @Column({ type: 'text', default: '' })
+  bio: string;
+
+  @Column({ type: 'int', default: 1 })
+  level: number;
+
+  @Column({ type: 'int', default: 0 })
+  xp: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'Online' })
+  presenceState: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  activeRoomId: string | null;
+
+  @Column({ type: 'varchar', length: 48 })
+  lastHeartbeatUtc: string;
+
+  @Column({ type: 'boolean', default: true })
+  isPublicProfile: boolean;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('multiplayer_rooms')
+export class MultiplayerRoomEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  roomId: string;
+
+  @Column({ type: 'varchar', length: 120 })
+  roomName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  hostPlayerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  hostDisplayName: string;
+
+  @Column({ type: 'varchar', length: 16, default: 'Public' })
+  privacy: 'Public' | 'Private';
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  joinCodeHash: string | null;
+
+  @Column({ type: 'int', default: 8 })
+  maxPlayers: number;
+
+  @Column({ type: 'varchar', length: 32, default: 'global' })
+  region: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'Multiplayer' })
+  gameMode: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'NestBackend' })
+  providerKind: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Lobby' })
+  state: 'Lobby' | 'Active' | 'Closing';
+
+  @Column({ type: 'boolean', default: false })
+  isSystemPersistent: boolean;
+
+  @Column({ type: 'varchar', length: 48 })
+  createdUtc: string;
+}
+
+@Entity('auth_sessions')
+export class SessionTokenEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  sessionId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  issuedUtc: string;
+
+  @Column({ type: 'bigint' })
+  expiresAtMs: number;
+
+  @Column({ type: 'boolean', default: false })
+  revoked: boolean;
+}
+
+@Entity('coop_activities')
+export class CoopActivityEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  activityId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  projectId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  actorId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  actorName: string;
+
+  @Column({ type: 'text' })
+  message: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  timestampUtc: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('friend_requests')
+export class FriendRequestEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  requestId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  requesterId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  requesterName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  recipientId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  recipientName: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Pending' })
+  status: 'Pending' | 'Accepted' | 'Rejected' | 'Cancelled';
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('friendships')
+export class FriendshipEntity {
+  @PrimaryColumn({ type: 'varchar', length: 130 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerOneId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerTwoId: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('player_blocks')
+export class PlayerBlockEntity {
+  @PrimaryColumn({ type: 'varchar', length: 130 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  blockerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  blockedId: string;
+
+  @Column({ type: 'varchar', length: 200, default: '' })
+  reason: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('construction_companies')
+export class ConstructionCompanyEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  companyId: string;
+
+  @Column({ type: 'varchar', length: 96, unique: true })
+  name: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'CIV-CORP' })
+  logoCode: string;
+
+  @Column({ type: 'varchar', length: 240, default: '' })
+  description: string;
+
+  @Column({ type: 'varchar', length: 64, default: 'General Contracting' })
+  specialization: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  ownerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  ownerName: string;
+
+  @Column({ type: 'double precision', default: 5.0 })
+  reputationScore: number;
+
+  @Column({ type: 'int', default: 0 })
+  completedProjectsCount: number;
+
+  @Column({ type: 'int', default: 0 })
+  completedContractsCount: number;
+
+  @Column({ type: 'int', default: 0 })
+  reviewCount: number;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('company_memberships')
+export class CompanyMembershipEntity {
+  @PrimaryColumn({ type: 'varchar', length: 130 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  companyId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  username: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Worker' })
+  role: 'Owner' | 'Director' | 'Manager' | 'Engineer' | 'Supervisor' | 'Worker';
+
+  @CreateDateColumn()
+  joinedAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('company_invitations')
+export class CompanyInvitationEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  invitationId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  companyId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  companyName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  inviterId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  inviterName: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  inviteeId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  inviteeName: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Worker' })
+  proposedRole: 'Director' | 'Manager' | 'Engineer' | 'Supervisor' | 'Worker';
+
+  @Column({ type: 'varchar', length: 24, default: 'Pending' })
+  status: 'Pending' | 'Accepted' | 'Rejected' | 'Cancelled';
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('chat_messages')
+export class ChatMessageEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  messageId: string;
+
+  @Column({ type: 'varchar', length: 24 })
+  channelType: 'Private' | 'Company' | 'CoopProject' | 'Session';
+
+  @Column({ type: 'varchar', length: 140 })
+  channelId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  senderId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  senderName: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  recipientId: string | null;
+
+  @Column({ type: 'varchar', length: 600 })
+  content: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Delivered' })
+  deliveryStatus: 'Sent' | 'Delivered';
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('chat_read_cursors')
+export class ChatReadCursorEntity {
+  @PrimaryColumn({ type: 'varchar', length: 210 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 140 })
+  channelId: string;
+
+  @Column({ type: 'bigint', default: 0 })
+  lastReadAtMs: number;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('chat_reports')
+export class ChatReportEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  reportId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  reporterId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  reportedPlayerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  messageId: string;
+
+  @Column({ type: 'varchar', length: 240 })
+  reason: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('player_notifications')
+export class PlayerNotificationEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  notificationId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 24 })
+  category: 'Friend' | 'Company' | 'Project' | 'Chat' | 'Labour' | 'Trading' | 'Construction';
+
+  @Column({ type: 'varchar', length: 120 })
+  title: string;
+
+  @Column({ type: 'varchar', length: 280 })
+  message: string;
+
+  @Column({ type: 'varchar', length: 64, default: 'Notifications' })
+  targetRoute: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  referenceId: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  isRead: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('ad_reward_claims')
+export class AdRewardClaimEntity {
+  @PrimaryColumn({ type: 'varchar', length: 96 })
+  nonce: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  adUnitId: string;
+
+  @Column({ type: 'int', default: 1 })
+  slotsGranted: number;
+
+  @Column({ type: 'varchar', length: 48 })
+  claimedUtc: string;
+}
+
+@Entity('idempotency_records')
+export class IdempotencyRecordEntity {
+  @PrimaryColumn({ type: 'varchar', length: 160 })
+  compositeKey: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  scope: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 96 })
+  idempotencyKey: string;
+
+  @Column({ type: 'text', nullable: true })
+  responseJson: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+@Entity('multiplayer_room_members')
+export class MultiplayerRoomMemberEntity {
+  @PrimaryColumn({ type: 'varchar', length: 140 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  roomId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  playerId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  displayName: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'Builder' })
+  role: string;
+
+  @Column({ type: 'varchar', length: 24, default: 'Connected' })
+  connectionState: string;
+
+  @Column({ type: 'double precision', default: 0 })
+  x: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  y: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  z: number;
+
+  @Column({ type: 'bigint', default: 0 })
+  lastHeartbeatMs: number;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+@Entity('security_audit_logs')
+export class SecurityAuditLogEntity {
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  auditId: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  actorId: string;
+
+  @Column({ type: 'varchar', length: 48 })
+  category: string;
+
+  @Column({ type: 'varchar', length: 16, default: 'WARN' })
+  severity: 'INFO' | 'WARN' | 'HIGH';
+
+  @Column({ type: 'varchar', length: 240 })
+  summary: string;
+
+  @Column({ type: 'text', nullable: true })
+  metadataJson: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}

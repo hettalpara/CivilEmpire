@@ -350,7 +350,16 @@ namespace CivilEmpire.Land
                 }
 
                 // Server-authoritative multiplayer sync (never transmits client price)
-                _gateway?.SubmitAuthoritativePurchase(plot.PlotId, resolvedOwnerId, resolvedKey, null);
+                _gateway?.SubmitAuthoritativePurchase(plot.PlotId, resolvedOwnerId, resolvedKey, (serverOk, serverMsg) =>
+                {
+                    if (!serverOk && economy != null && economy.ActiveMode == GameModeType.Multiplayer)
+                    {
+                        economy.Credit(price, $"Rollback Rejected Land Purchase: {plot.PlotId}");
+                        _certificates.Remove(cert);
+                        plot.AssignOwnership(null);
+                        EventBus.Publish(new LandRegistryUpdatedEvent());
+                    }
+                });
 
                 EventBus.Publish(new LandRegistryUpdatedEvent());
 
@@ -428,7 +437,7 @@ namespace CivilEmpire.Land
                 LatestCertificate = c;
             }
 
-            if (economy != null)
+            if (economy != null && economy.ActiveMode != GameModeType.Multiplayer)
             {
                 economy.RestoreLocalPrototypeWallet(data.localPrototypeCash, data.localPrototypeXp, data.transactions);
             }

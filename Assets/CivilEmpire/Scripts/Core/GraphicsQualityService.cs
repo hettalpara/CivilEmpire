@@ -64,10 +64,10 @@ namespace CivilEmpire.Core
                     if (urp != null)
                     {
                         urp.renderScale = 0.85f;
-                        urp.shadowDistance = 48f;
+                        urp.shadowDistance = 42f;
                         urp.shadowCascadeCount = 2;
-                        urp.msaaSampleCount = 2;
-                        urp.supportsHDR = true;
+                        urp.msaaSampleCount = 0;
+                        urp.supportsHDR = false;
                     }
                     break;
 

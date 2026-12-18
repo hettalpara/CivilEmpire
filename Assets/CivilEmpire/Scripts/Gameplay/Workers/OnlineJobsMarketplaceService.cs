@@ -1346,6 +1346,19 @@ namespace CivilEmpire.Workers
             return fallback;
         }
 
+        public void ResetModeScopedState()
+        {
+            _onlineWorkers.Clear();
+            _jobs.Clear();
+            _bids.Clear();
+            _contracts.Clear();
+            _workRecords.Clear();
+            _simSeeded = false;
+            if (IsLiveBackendMode) RefreshAllFromBackend();
+            else EnsureSandboxReadyIfSimulated();
+            EventBus.Publish(new OnlineHiringUpdatedEvent("Reset mode jobs cache"));
+        }
+
         [Serializable] private sealed class PublishProfileReq { public string profession; public string[] skills; public int experienceYears; public string availabilityStatus; public double expectedWage; public string preferredPaymentType; public string portfolioSummary; }
         [Serializable] private sealed class CreateJobReq { public string title; public string description; public string projectId; public string plotId; public string requiredProfession; public int requiredSkillLevel; public int requiredExperienceYears; public int workersNeeded; public string paymentType; public double offeredWage; public int estimatedDurationDays; public string location; public string requiredStartDateUtc; }
         [Serializable] private sealed class SubmitBidReq { public double proposedWage; public string coverMessage; }

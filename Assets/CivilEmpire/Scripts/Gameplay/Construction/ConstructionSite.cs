@@ -54,6 +54,8 @@ namespace CivilEmpire.Construction
         private bool _materialsAllocatedForCurrentStage;
         private float _machineryMultiplier = 1.0f;
         private readonly bool[] _completedStages = new bool[10];
+        private float _lastVisualProgress01 = -1f;
+        private float _lastVisualSyncTime = -10f;
 
         public LandPlot Plot => _plot != null ? _plot : (_plot = GetComponent<LandPlot>());
         public FloorPlanBlueprint ActiveBlueprint => _activeBlueprint;
@@ -676,10 +678,13 @@ namespace CivilEmpire.Construction
 
             if (StageProgress01 >= 1f)
             {
+                _lastVisualProgress01 = -1f;
                 CompleteCurrentStage();
             }
-            else
+            else if (Mathf.Abs(StageProgress01 - _lastVisualProgress01) >= 0.03f || Time.time - _lastVisualSyncTime >= 0.35f)
             {
+                _lastVisualProgress01 = StageProgress01;
+                _lastVisualSyncTime = Time.time;
                 RebuildRealTimeVisuals();
                 EventBus.Publish(new ConstructionStageUpdatedEvent(_plot.PlotId, CurrentStage, StageProgress01, false));
             }

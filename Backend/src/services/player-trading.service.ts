@@ -3,23 +3,29 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'crypto';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { isPostgresRequired, isProductionMode } from '../config/env.config';
 import {
   EquipmentRentalBookingEntity,
   EquipmentRentalListingEntity,
+  InventoryEntity,
   MarketplaceReviewEntity,
+  PlayerEntity,
   PlayerMaterialListingEntity,
   PlayerOwnedEquipmentEntity,
   PlayerTradeTransactionEntity,
+  TransactionRecordEntity,
 } from '../database/entities';
 import { BASE_MATERIAL_PRICES, EQUIPMENT_CATALOG } from './domain-constants';
 import { EconomyService } from './economy.service';
 import { MultiplayerSessionService } from './multiplayer-session.service';
+import { RedisCacheService } from './redis-cache.service';
 
 export type QualityGrade = 'Economy' | 'Standard' | 'Premium';
 export type RentalPricingMode = 'Hourly' | 'Daily' | 'ProjectBased';
@@ -39,26 +45,44 @@ export class PlayerTradingService {
   constructor(
     private readonly economy: EconomyService,
     private readonly mpSessions: MultiplayerSessionService,
+    @Optional() private readonly dataSource?: DataSource,
     @Optional() @InjectRepository(PlayerMaterialListingEntity) private readonly matListRepo?: Repository<PlayerMaterialListingEntity>,
     @Optional() @InjectRepository(PlayerTradeTransactionEntity) private readonly tradeRepo?: Repository<PlayerTradeTransactionEntity>,
     @Optional() @InjectRepository(PlayerOwnedEquipmentEntity) private readonly equipRepo?: Repository<PlayerOwnedEquipmentEntity>,
     @Optional() @InjectRepository(EquipmentRentalListingEntity) private readonly rentalListRepo?: Repository<EquipmentRentalListingEntity>,
     @Optional() @InjectRepository(EquipmentRentalBookingEntity) private readonly bookingRepo?: Repository<EquipmentRentalBookingEntity>,
     @Optional() @InjectRepository(MarketplaceReviewEntity) private readonly reviewRepo?: Repository<MarketplaceReviewEntity>,
+    @Optional() private readonly redis?: RedisCacheService,
   ) {}
 
-  private get useDb(): boolean {
-    return Boolean(this.matListRepo && this.matListRepo.manager?.connection?.isInitialized);
+  private get dbConn(): DataSource | undefined {
+    return this.dataSource ?? this.matListRepo?.manager?.connection;
   }
 
-  private withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  private get useDb(): boolean {
+    const ready = Boolean(this.matListRepo && this.matListRepo.manager?.connection?.isInitialized);
+    if (!ready && isPostgresRequired()) {
+      throw new InternalServerErrorException('USE_POSTGRES=true but PlayerTradingService PostgreSQL repository is uninitialized.');
+    }
+    return ready;
+  }
+
+  private async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     if (this.activeLocks.has(key)) {
       throw new ConflictException(`Resource '${key}' is locked by an active transaction.`);
     }
     this.activeLocks.add(key);
-    return fn().finally(() => {
+    const rLock = await this.redis?.acquireLock(`trade:${key}`, 10000);
+    if (this.redis?.isRedisConnected() && !rLock) {
       this.activeLocks.delete(key);
-    });
+      throw new ConflictException(`Distributed lock active for '${key}'. Retry momentarily.`);
+    }
+    try {
+      return await fn();
+    } finally {
+      await this.redis?.releaseLock(rLock ?? null);
+      this.activeLocks.delete(key);
+    }
   }
 
   // ===== LISTING HELPERS =====
@@ -162,6 +186,42 @@ export class PlayerTradingService {
     if (!Number.isFinite(unitPrice) || unitPrice < 1 || unitPrice > 50000) throw new BadRequestException('Unit price must be 1..50000.');
 
     return this.withLock(`seller_inv:${sellerId}:${mat}`, async () => {
+      const sellerProf = this.mpSessions.getOwnProfile(sellerId);
+      const listingId = `LST-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      if (this.useDb && this.dbConn?.isInitialized) {
+        return this.dbConn.transaction(async (mgr) => {
+          const seller = await mgr.findOne(PlayerEntity, { where: { id: sellerId }, lock: { mode: 'pessimistic_write' } });
+          if (!seller) throw new BadRequestException('Player not found.');
+          if (seller.isFrozen) throw new ForbiddenException('Account frozen by administrator.');
+
+          const inv = await mgr.findOne(InventoryEntity, {
+            where: { playerId: sellerId, materialType: mat },
+            lock: { mode: 'pessimistic_write' },
+          });
+          const have = inv ? Math.max(0, inv.quantity) : 0;
+          if (have < qty) {
+            throw new BadRequestException(`Insufficient inventory to list ${qty}x ${mat} (available: ${have}).`);
+          }
+          inv!.quantity = have - qty;
+          await mgr.save(inv!);
+
+          const entity = mgr.create(PlayerMaterialListingEntity, {
+            listingId,
+            sellerId,
+            sellerName: sellerProf.displayName || sellerProf.username,
+            materialType: mat,
+            qualityGrade: grade,
+            initialQuantity: qty,
+            availableQuantity: qty,
+            reservedQuantity: 0,
+            unitPrice,
+            location: (dto.location || 'Central Civic Depot').trim().slice(0, 120),
+            status: 'Active',
+          });
+          return mgr.save(entity);
+        });
+      }
+
       await this.economy.getPlayer(sellerId);
       const sellerHave = await this.economy.getPlayerMaterialQty(sellerId, mat);
       if (sellerHave < qty) {
@@ -171,9 +231,8 @@ export class PlayerTradingService {
       // Reserve listed units out of free warehouse inventory so seller cannot oversell!
       await this.economy.adjustPlayerInventory(sellerId, mat, -qty);
 
-      const sellerProf = this.mpSessions.getOwnProfile(sellerId);
       const listing: PlayerMaterialListingEntity = {
-        listingId: `LST-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        listingId,
         sellerId,
         sellerName: sellerProf.displayName || sellerProf.username,
         materialType: mat,
@@ -268,10 +327,141 @@ export class PlayerTradingService {
     if (cleanKey && this.idempotencyResults.has(cleanKey)) {
       return this.idempotencyResults.get(cleanKey) as PlayerTradeTransactionEntity;
     }
+    if (cleanKey && this.useDb && this.tradeRepo) {
+      const existingDbTx = await this.tradeRepo.findOne({ where: { idempotencyKey: cleanKey } });
+      if (existingDbTx) {
+        this.idempotencyResults.set(cleanKey, existingDbTx);
+        return existingDbTx;
+      }
+    }
+
+    const qty = Math.floor(Number(dto.quantity || 0));
+    if (!Number.isFinite(qty) || qty <= 0) throw new BadRequestException('Requested purchase quantity must be positive.');
 
     return this.withLock(`listing:${listingId}`, async () => {
       if (cleanKey && this.idempotencyResults.has(cleanKey)) {
         return this.idempotencyResults.get(cleanKey) as PlayerTradeTransactionEntity;
+      }
+      if (cleanKey && this.useDb && this.tradeRepo) {
+        const existingDbTx = await this.tradeRepo.findOne({ where: { idempotencyKey: cleanKey } });
+        if (existingDbTx) {
+          this.idempotencyResults.set(cleanKey, existingDbTx);
+          return existingDbTx;
+        }
+      }
+
+      if (this.useDb && this.dbConn?.isInitialized) {
+        const buyerProf = this.mpSessions.getOwnProfile(buyerId);
+        const committedTx = await this.dbConn.transaction(async (mgr) => {
+          const l = await mgr.findOne(PlayerMaterialListingEntity, {
+            where: { listingId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!l) throw new NotFoundException(`Listing '${listingId}' not found.`);
+          if (l.status !== 'Active') {
+            throw new ConflictException(`Listing '${l.listingId}' is not active (${l.status}).`);
+          }
+          if (l.sellerId === buyerId) {
+            throw new BadRequestException('Seller cannot purchase their own listing.');
+          }
+          if (qty > l.availableQuantity) {
+            throw new ConflictException(`Insufficient listing stock (${l.availableQuantity} available, requested ${qty}).`);
+          }
+
+          const subtotal = Math.round(l.unitPrice * qty * 100) / 100;
+          const taxAmount = Math.round(subtotal * 0.05 * 100) / 100;
+          const platformFee = Math.round(subtotal * 0.03 * 100) / 100;
+          const totalBuyerCharged = Math.round((subtotal + taxAmount) * 100) / 100;
+          const netSellerPayout = Math.round((subtotal - platformFee) * 100) / 100;
+
+          const baseRef = BASE_MATERIAL_PRICES[l.materialType] || l.unitPrice;
+          const fraudFlag = l.unitPrice > baseRef * 5 || l.unitPrice < baseRef * 0.1;
+
+          // Deterministic wallet lock order prevents PostgreSQL deadlocks under concurrent cross-trades
+          for (const pid of [buyerId, l.sellerId].sort()) {
+            await mgr.findOne(PlayerEntity, { where: { id: pid }, lock: { mode: 'pessimistic_write' } });
+          }
+          const buyer = await mgr.findOne(PlayerEntity, { where: { id: buyerId }, lock: { mode: 'pessimistic_write' } });
+          const seller = await mgr.findOne(PlayerEntity, { where: { id: l.sellerId }, lock: { mode: 'pessimistic_write' } });
+          if (!buyer || !seller) throw new BadRequestException('Buyer or seller wallet missing.');
+          if (buyer.isFrozen || seller.isFrozen) throw new ForbiddenException('Account frozen.');
+          if (buyer.cashBalance < totalBuyerCharged) {
+            throw new BadRequestException(`Insufficient funds ($${buyer.cashBalance} < $${totalBuyerCharged}).`);
+          }
+
+          l.availableQuantity -= qty;
+          l.reservedQuantity += qty;
+          if (l.availableQuantity === 0) l.status = 'SoldOut';
+          l.updatedAt = new Date();
+          await mgr.save(l);
+
+          buyer.cashBalance = Math.round((buyer.cashBalance - totalBuyerCharged) * 100) / 100;
+          if (dto.simulateFailAfterDebit) {
+            throw new BadRequestException('Simulated failure triggering atomic rollback.');
+          }
+          seller.cashBalance = Math.round((seller.cashBalance + netSellerPayout) * 100) / 100;
+          await mgr.save([buyer, seller]);
+
+          const txId = `TRD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+          await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+            transactionId: `${txId}-D`,
+            playerId: buyerId,
+            type: 'DEBIT',
+            amount: totalBuyerCharged,
+            balanceAfter: buyer.cashBalance,
+            reason: `Player Trade: ${qty}x ${l.materialType} (${l.qualityGrade}) from ${l.sellerName}`,
+            plotId: dto.targetPlotId || 'WAREHOUSE',
+            idempotencyKey: cleanKey ? `${cleanKey}:D` : null,
+          }));
+          if (netSellerPayout > 0) {
+            await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+              transactionId: `${txId}-C`,
+              playerId: l.sellerId,
+              type: 'CREDIT',
+              amount: netSellerPayout,
+              balanceAfter: seller.cashBalance,
+              reason: `Player Trade Sale: ${qty}x ${l.materialType} (${l.qualityGrade})`,
+              plotId: dto.targetPlotId || 'WAREHOUSE',
+              idempotencyKey: cleanKey ? `${cleanKey}:C` : null,
+            }));
+          }
+
+          const txEntity = mgr.create(PlayerTradeTransactionEntity, {
+            transactionId: txId,
+            listingId: l.listingId,
+            sellerId: l.sellerId,
+            sellerName: l.sellerName,
+            buyerId,
+            buyerName: buyerProf.displayName || buyerProf.username,
+            materialType: l.materialType,
+            qualityGrade: l.qualityGrade,
+            quantity: qty,
+            unitPrice: l.unitPrice,
+            subtotal,
+            taxAmount,
+            platformFee,
+            totalBuyerCharged,
+            netSellerPayout,
+            targetPlotId: (dto.targetPlotId || 'WAREHOUSE').trim().slice(0, 48),
+            deliveryStatus: 'PendingDispatch',
+            disputeStatus: 'None',
+            disputeReason: '',
+            idempotencyKey: cleanKey,
+            fraudFlag,
+          });
+          return mgr.save(txEntity);
+        });
+
+        if (committedTx.fraudFlag) {
+          await this.economy.recordAntiCheat(
+            buyerId,
+            'TRADE_PRICE_ANOMALY',
+            'MEDIUM',
+            `Listing ${committedTx.listingId} unitPrice=${committedTx.unitPrice}`,
+          );
+        }
+        if (cleanKey) this.idempotencyResults.set(cleanKey, committedTx);
+        return committedTx;
       }
 
       const l = await this.getMatListing(listingId);
@@ -281,9 +471,6 @@ export class PlayerTradingService {
       if (l.sellerId === buyerId) {
         throw new BadRequestException('Seller cannot purchase their own listing.');
       }
-
-      const qty = Math.floor(Number(dto.quantity || 0));
-      if (!Number.isFinite(qty) || qty <= 0) throw new BadRequestException('Requested purchase quantity must be positive.');
       if (qty > l.availableQuantity) {
         throw new ConflictException(`Insufficient listing stock (${l.availableQuantity} available, requested ${qty}).`);
       }
@@ -549,6 +736,13 @@ export class PlayerTradingService {
     if (cleanKey && this.idempotencyResults.has(cleanKey)) {
       return this.idempotencyResults.get(cleanKey) as EquipmentRentalBookingEntity;
     }
+    if (cleanKey && this.useDb && this.bookingRepo) {
+      const existingB = await this.bookingRepo.findOne({ where: { idempotencyKey: cleanKey } });
+      if (existingB) {
+        this.idempotencyResults.set(cleanKey, existingB);
+        return existingB;
+      }
+    }
 
     const r = await this.getRentalListing(rentalListingId);
     if (r.ownerId === renterId) throw new BadRequestException('Owner cannot rent their own equipment.');
@@ -600,6 +794,94 @@ export class PlayerTradingService {
   ): Promise<EquipmentRentalBookingEntity> {
     const bPre = await this.getRentalBooking(rentalId);
     return this.withLock(`equip:${bPre.equipmentId}`, async () => {
+      if (this.useDb && this.dbConn?.isInitialized) {
+        try {
+          return await this.dbConn.transaction(async (mgr) => {
+            const b = await mgr.findOne(EquipmentRentalBookingEntity, { where: { rentalId }, lock: { mode: 'pessimistic_write' } });
+            if (!b) throw new NotFoundException(`Rental booking '${rentalId}' not found.`);
+            if (b.ownerId !== ownerId) throw new ForbiddenException('Only the equipment owner can accept or reject rental requests.');
+            if (b.status !== 'Requested') throw new ConflictException(`Rental request is already '${b.status}'.`);
+
+            if (!accept) {
+              b.status = 'Rejected';
+              return mgr.save(b);
+            }
+
+            const eq = await mgr.findOne(PlayerOwnedEquipmentEntity, { where: { equipmentId: b.equipmentId }, lock: { mode: 'pessimistic_write' } });
+            if (!eq) throw new NotFoundException(`Equipment '${b.equipmentId}' not found.`);
+            if (eq.activeRentalId) {
+              throw new ConflictException(`Double booking blocked: '${b.equipmentName}' already has an Active rental.`);
+            }
+            const activeInDb = await mgr.findOne(EquipmentRentalBookingEntity, {
+              where: { equipmentId: b.equipmentId, status: 'Active' },
+            });
+            if (activeInDb) {
+              throw new ConflictException(`Double booking blocked: '${b.equipmentName}' already has an Active rental.`);
+            }
+
+            for (const pid of [b.renterId, b.ownerId].sort()) {
+              await mgr.findOne(PlayerEntity, { where: { id: pid }, lock: { mode: 'pessimistic_write' } });
+            }
+            const renter = await mgr.findOne(PlayerEntity, { where: { id: b.renterId }, lock: { mode: 'pessimistic_write' } });
+            const owner = await mgr.findOne(PlayerEntity, { where: { id: b.ownerId }, lock: { mode: 'pessimistic_write' } });
+            if (!renter || !owner) throw new BadRequestException('Renter or owner wallet missing.');
+            if (renter.cashBalance < b.totalFee) throw new BadRequestException('Insufficient renter funds.');
+
+            const ownerPayout = Math.round(b.totalFee * 0.97 * 100) / 100;
+            renter.cashBalance = Math.round((renter.cashBalance - b.totalFee) * 100) / 100;
+            owner.cashBalance = Math.round((owner.cashBalance + ownerPayout) * 100) / 100;
+            await mgr.save([renter, owner]);
+
+            const txId = `RNT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+            await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+              transactionId: `${txId}-D`,
+              playerId: b.renterId,
+              type: 'DEBIT',
+              amount: b.totalFee,
+              balanceAfter: renter.cashBalance,
+              reason: `Equipment Rental (${b.pricingMode} x${b.durationUnits}): ${b.equipmentName}`,
+              plotId: b.targetPlotId,
+              idempotencyKey: `rental_accept:${b.rentalId}:D`,
+            }));
+            await mgr.save(TransactionRecordEntity, mgr.create(TransactionRecordEntity, {
+              transactionId: `${txId}-C`,
+              playerId: b.ownerId,
+              type: 'CREDIT',
+              amount: ownerPayout,
+              balanceAfter: owner.cashBalance,
+              reason: `Equipment Rental Payout: ${b.equipmentName}`,
+              plotId: b.targetPlotId,
+              idempotencyKey: `rental_accept:${b.rentalId}:C`,
+            }));
+
+            const now = new Date();
+            const durationMs = b.pricingMode === 'Hourly'
+              ? b.durationUnits * 3600 * 1000
+              : (b.pricingMode === 'Daily' ? b.durationUnits * 24 * 3600 * 1000 : b.durationUnits * 7 * 24 * 3600 * 1000);
+            b.status = 'Active';
+            b.startedAtUtc = now.toISOString();
+            b.expectedEndAtUtc = new Date(now.getTime() + durationMs).toISOString();
+
+            eq.activeRentalId = b.rentalId;
+            await mgr.save(eq);
+
+            const listing = await mgr.findOne(EquipmentRentalListingEntity, { where: { rentalListingId: b.rentalListingId }, lock: { mode: 'pessimistic_write' } });
+            if (listing) {
+              listing.status = 'Rented';
+              await mgr.save(listing);
+            }
+
+            return mgr.save(b);
+          });
+        } catch (err: unknown) {
+          const code = (err as { code?: string })?.code;
+          if (code === '23505') {
+            throw new ConflictException(`Double booking blocked by PostgreSQL constraint: '${bPre.equipmentName}' already has an Active rental.`);
+          }
+          throw err;
+        }
+      }
+
       const b = await this.getRentalBooking(rentalId);
       if (b.ownerId !== ownerId) throw new ForbiddenException('Only the equipment owner can accept or reject rental requests.');
       if (b.status !== 'Requested') throw new ConflictException(`Rental request is already '${b.status}'.`);
@@ -610,9 +892,7 @@ export class PlayerTradingService {
       }
 
       // Double-booking prevention check inside exclusive equipment lock!
-      const allBookings = this.useDb && this.bookingRepo
-        ? await this.bookingRepo.find({ where: { equipmentId: b.equipmentId } })
-        : Array.from(this.memRentalBookings.values());
+      const allBookings = Array.from(this.memRentalBookings.values());
       if (allBookings.some((other) => other.equipmentId === b.equipmentId && other.status === 'Active')) {
         throw new ConflictException(`Double booking blocked: '${b.equipmentName}' already has an Active rental.`);
       }
@@ -668,7 +948,8 @@ export class PlayerTradingService {
 
       const now = Date.now();
       const expectedMs = b.expectedEndAtUtc ? new Date(b.expectedEndAtUtc).getTime() : now;
-      const simulatedExtraMs = Math.max(0, Number(dto?.simulateLateHours || 0)) * 3600 * 1000;
+      const allowSimOverrides = !isProductionMode();
+      const simulatedExtraMs = allowSimOverrides ? Math.max(0, Number(dto?.simulateLateHours || 0)) * 3600 * 1000 : 0;
       const overdueHours = Math.max(0, (now + simulatedExtraMs - expectedMs) / (3600 * 1000));
 
       let penalty = 0;
@@ -696,7 +977,8 @@ export class PlayerTradingService {
 
       const eq = await this.getOwnedEquipment(b.equipmentId);
       eq.activeRentalId = null;
-      eq.condition01 = Math.max(0.25, Number((eq.condition01 - Math.max(0.02, Math.min(0.2, Number(dto?.conditionWear || 0.03)))).toFixed(2)));
+      const wear = allowSimOverrides ? Math.max(0.02, Math.min(0.2, Number(dto?.conditionWear || 0.03))) : 0.03;
+      eq.condition01 = Math.max(0.25, Number((eq.condition01 - wear).toFixed(2)));
       await this.saveOwnedEquipment(eq);
 
       const listing = await this.getRentalListing(b.rentalListingId);

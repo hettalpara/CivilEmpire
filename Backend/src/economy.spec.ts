@@ -9,6 +9,7 @@ describe('Civil Empire Backend Authoritative Economy & Anti-Cheat', () => {
   let adminController: AdminController;
 
   beforeAll(async () => {
+    process.env.ADMIN_API_KEY = 'test-admin-key-2026';
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -60,10 +61,14 @@ describe('Civil Empire Backend Authoritative Economy & Anti-Cheat', () => {
       role: 'OwnerEngineer',
     });
 
-    const alerts = await adminController.antiCheat();
+    // Admin key missing or invalid must be rejected cleanly
+    await expect(adminController.antiCheat()).rejects.toThrow();
+    await expect(adminController.antiCheat('wrong-key')).rejects.toThrow();
+
+    const alerts = await adminController.antiCheat('test-admin-key-2026');
     expect(alerts.some((a) => a.eventType === 'CASH_TAMPER_SUSPECTED')).toBe(true);
 
-    const overview = await adminController.overview();
+    const overview = await adminController.overview('test-admin-key-2026');
     expect(overview.totalPlayers).toBeGreaterThanOrEqual(1);
     expect(overview.ownedPlots).toBeGreaterThanOrEqual(1);
   });

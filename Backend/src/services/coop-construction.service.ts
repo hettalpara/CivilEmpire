@@ -3,19 +3,23 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'crypto';
 import { DataSource, Repository } from 'typeorm';
+import { isPostgresRequired } from '../config/env.config';
 import {
+  CoopActivityEntity,
   CoopConstructionProjectEntity,
   CoopConstructionTaskEntity,
   CoopProjectMemberEntity,
 } from '../database/entities';
 import { EconomyService } from './economy.service';
 import { MultiplayerSessionService } from './multiplayer-session.service';
+import { RedisCacheService } from './redis-cache.service';
 
 export type CoopRole = 'Owner' | 'ProjectManager' | 'Engineer' | 'SiteSupervisor' | 'Contractor' | 'Worker';
 
@@ -154,20 +158,34 @@ export class CoopConstructionService {
     @Optional() @InjectRepository(CoopConstructionProjectEntity) private readonly projectRepo?: Repository<CoopConstructionProjectEntity>,
     @Optional() @InjectRepository(CoopProjectMemberEntity) private readonly memberRepo?: Repository<CoopProjectMemberEntity>,
     @Optional() @InjectRepository(CoopConstructionTaskEntity) private readonly taskRepo?: Repository<CoopConstructionTaskEntity>,
+    @Optional() @InjectRepository(CoopActivityEntity) private readonly activityRepo?: Repository<CoopActivityEntity>,
+    @Optional() private readonly redis?: RedisCacheService,
   ) {}
 
   private get useDb(): boolean {
-    return Boolean(this.dataSource && this.dataSource.isInitialized && this.projectRepo && this.memberRepo && this.taskRepo);
+    const ready = Boolean(this.dataSource && this.dataSource.isInitialized && this.projectRepo && this.memberRepo && this.taskRepo);
+    if (!ready && isPostgresRequired()) {
+      throw new InternalServerErrorException('USE_POSTGRES=true but CoopConstructionService PostgreSQL repository is uninitialized.');
+    }
+    return ready;
   }
 
-  private withLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
+  private async withLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
     if (this.activeLocks.has(lockKey)) {
       throw new ConflictException(`Concurrent operation locked (${lockKey}). Retry momentarily.`);
     }
     this.activeLocks.add(lockKey);
-    return fn().finally(() => {
+    const redisLock = await this.redis?.acquireLock(`coop:${lockKey}`, 10000);
+    if (this.redis?.isRedisConnected() && !redisLock) {
       this.activeLocks.delete(lockKey);
-    });
+      throw new ConflictException(`Distributed lock active (${lockKey}). Retry momentarily.`);
+    }
+    try {
+      return await fn();
+    } finally {
+      await this.redis?.releaseLock(redisLock ?? null);
+      this.activeLocks.delete(lockKey);
+    }
   }
 
   getPermissionsForRole(role: CoopRole): CoopPermissions {
@@ -205,6 +223,16 @@ export class CoopConstructionService {
     list.unshift(entry);
     if (list.length > 40) list.length = 40;
     this.memActivities.set(projectId, list);
+    if (this.useDb && this.activityRepo) {
+      this.activityRepo.save(this.activityRepo.create({
+        activityId: entry.activityId,
+        projectId: entry.projectId,
+        actorId: entry.actorId,
+        actorName: entry.actorName,
+        message: entry.message,
+        timestampUtc: entry.timestampUtc,
+      })).catch(() => undefined);
+    }
     return entry;
   }
 
@@ -287,7 +315,9 @@ export class CoopConstructionService {
     const materialsObj = this.parseMaterials(proj.sharedMaterialsJson);
     const materials = Object.keys(materialsObj).map((k) => ({ material: k, quantity: materialsObj[k] }));
     const equipment = this.parseEquipment(proj.equipmentReservationsJson);
-    const activities = this.memActivities.get(projectId) || [];
+    const activities = this.useDb && this.activityRepo
+      ? await this.activityRepo.find({ where: { projectId }, order: { createdAt: 'DESC' }, take: 40 })
+      : (this.memActivities.get(projectId) || []);
 
     return {
       projectId: proj.projectId,
@@ -559,12 +589,15 @@ export class CoopConstructionService {
         throw new BadRequestException('Invalid material or quantity (1..500).');
       }
 
+      // Deduct directly from actor's authoritative warehouse inventory (prevents free material injection)
+      await this.economy.consumeInventoryForCoop(actorId, mat, qty);
+
       const mats = this.parseMaterials(project.sharedMaterialsJson);
       mats[mat] = (mats[mat] || 0) + qty;
       project.sharedMaterialsJson = JSON.stringify(mats);
       project.seqTick += 1;
       await this.saveProjectEntity(project);
-      this.pushActivity(projectId, actorId, member.username, `Allocated +${qty}x ${mat} to shared project stockpile.`);
+      this.pushActivity(projectId, actorId, member.username, `Allocated +${qty}x ${mat} from warehouse to shared stockpile.`);
       const snap = await this.buildProjectSnapshot(projectId, actorId);
       if (idem) this.idempotencyCache.set(idem, snap);
       return snap;
@@ -791,5 +824,45 @@ export class CoopConstructionService {
       }
     }
     return affected;
+  }
+
+  async isActiveProjectMember(projectId: string, playerId: string): Promise<boolean> {
+    try {
+      const members = await this.getProjectMembers(projectId);
+      return members.some((m) => m.playerId === playerId && (m.status === 'Active' || m.status === 'Reconnecting'));
+    } catch {
+      return false;
+    }
+  }
+
+  async isActiveProjectMemberByPlot(plotId: string, playerId: string): Promise<boolean> {
+    try {
+      const all = this.useDb && this.projectRepo
+        ? await this.projectRepo.find({ where: { plotId, isCompleted: false } })
+        : Array.from(this.memProjects.values()).filter((p) => p.plotId === plotId && !p.isCompleted);
+      for (const proj of all) {
+        if (await this.isActiveProjectMember(proj.projectId, playerId)) return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  async buildProjectSnapshotAuthorized(projectId: string, viewerPlayerId: string) {
+    const members = await this.getProjectMembers(projectId);
+    const isMember = members.some((m) => m.playerId === viewerPlayerId && (m.status === 'Active' || m.status === 'Reconnecting' || m.status === 'Invited'));
+    const project = await this.getProjectEntity(projectId);
+    if (!isMember && project.ownerId !== viewerPlayerId) {
+      throw new ForbiddenException('Access denied: only project members can inspect this cooperative project.');
+    }
+    return this.buildProjectSnapshot(projectId, viewerPlayerId);
+  }
+
+  async countCompletedProjectsForMembers(playerIds: string[]): Promise<number> {
+    if (!playerIds || playerIds.length === 0) return 0;
+    const all = this.useDb && this.projectRepo ? await this.projectRepo.find() : Array.from(this.memProjects.values());
+    const idSet = new Set(playerIds);
+    return all.filter((p) => p.isCompleted && idSet.has(p.ownerId)).length;
   }
 }

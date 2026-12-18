@@ -70,15 +70,43 @@ namespace CivilEmpire.Network
     /// </summary>
     public sealed class BackendApiClient : MonoBehaviour
     {
-        [SerializeField] private string baseUrl = "http://127.0.0.1:4000/api/v1";
+        public const string DevDefaultApiUrl = "http://127.0.0.1:4000/api/v1";
+        public const string ProdPlaceholderApiUrl = "https://api.civilempire.game/api/v1";
+
+        public static string GetBuildDefaultApiUrl()
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            return DevDefaultApiUrl;
+#else
+            return ProdPlaceholderApiUrl;
+#endif
+        }
+
+        [SerializeField] private string baseUrl =
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            DevDefaultApiUrl;
+#else
+            ProdPlaceholderApiUrl;
+#endif
         [SerializeField] private float requestTimeoutSeconds = 8f;
-        [SerializeField] private float reconnectProbeSeconds = 20f;
+        [SerializeField] private float reconnectProbeSeconds = 15f;
+        [SerializeField] private int maxAutoReconnectProbes = 8;
 
         private string _jwtToken;
         private string _sessionId = string.Empty;
         private string _playerId = "local-player";
         private readonly Queue<(string path, string method, string json, string idemKey, Action<bool, string> cb)> _pendingQueue = new();
         private float _probeTimer;
+        private float _currentProbeInterval = 15f;
+        private int _probeFailures;
+
+        private void Awake()
+        {
+            if (string.IsNullOrWhiteSpace(baseUrl) || (!Application.isEditor && !Debug.isDebugBuild && baseUrl.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+            {
+                baseUrl = GetBuildDefaultApiUrl();
+            }
+        }
 
         public string BaseUrl => baseUrl;
         public string PlayerId => _playerId;
@@ -228,6 +256,8 @@ namespace CivilEmpire.Network
                     _jwtToken = resp.accessToken;
                     _sessionId = resp.sessionId ?? string.Empty;
                     _playerId = resp.playerId;
+                    _probeFailures = 0;
+                    _currentProbeInterval = reconnectProbeSeconds;
                     SetOnline(true, "Backend Connected");
                     FlushPendingQueue();
                     onComplete?.Invoke(true, resp, "Authenticated");
@@ -239,12 +269,23 @@ namespace CivilEmpire.Network
             onComplete?.Invoke(false, null, string.IsNullOrEmpty(body) ? "Backend unreachable or credentials rejected." : body);
         }
 
+        public void ClearAuthAndQueue()
+        {
+            _jwtToken = string.Empty;
+            _sessionId = string.Empty;
+            _playerId = "local-player";
+            _pendingQueue.Clear();
+            _probeFailures = 0;
+            _currentProbeInterval = reconnectProbeSeconds;
+            SetOnline(false, "Offline (Single-Player / Simulated)");
+        }
+
         private void Update()
         {
-            if (!IsOnline)
+            if (!IsOnline && HasAuthToken && _probeFailures < maxAutoReconnectProbes)
             {
                 _probeTimer += Time.deltaTime;
-                if (_probeTimer >= reconnectProbeSeconds)
+                if (_probeTimer >= _currentProbeInterval)
                 {
                     _probeTimer = 0f;
                     ProbeHealth();
@@ -258,8 +299,15 @@ namespace CivilEmpire.Network
             {
                 if (ok)
                 {
+                    _probeFailures = 0;
+                    _currentProbeInterval = reconnectProbeSeconds;
                     SetOnline(true, "Backend Connected");
-                    FlushPendingQueue();
+                    if (HasAuthToken) FlushPendingQueue();
+                }
+                else
+                {
+                    _probeFailures++;
+                    _currentProbeInterval = Mathf.Min(90f, reconnectProbeSeconds * Mathf.Pow(1.8f, Mathf.Min(_probeFailures, 4)));
                 }
                 onComplete?.Invoke(ok);
             }));
@@ -267,7 +315,7 @@ namespace CivilEmpire.Network
 
         private void FlushPendingQueue()
         {
-            while (_pendingQueue.Count > 0 && IsOnline)
+            while (_pendingQueue.Count > 0 && IsOnline && HasAuthToken)
             {
                 var item = _pendingQueue.Dequeue();
                 StartCoroutine(SendRequestCoroutine(item.path, item.method, item.json, item.idemKey, item.cb));

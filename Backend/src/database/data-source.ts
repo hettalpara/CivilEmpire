@@ -1,7 +1,18 @@
+import { loadEnvFile, redactDatabaseUrl, validateEnvOrThrow } from '../config/env.config';
+loadEnvFile();
+
 import { DataSource } from 'typeorm';
 import {
+  AdRewardClaimEntity,
   AntiCheatEventEntity,
+  ChatMessageEntity,
+  ChatReadCursorEntity,
+  ChatReportEntity,
+  CompanyInvitationEntity,
+  CompanyMembershipEntity,
+  ConstructionCompanyEntity,
   ContractEntity,
+  CoopActivityEntity,
   CoopConstructionProjectEntity,
   CoopConstructionTaskEntity,
   CoopProjectMemberEntity,
@@ -10,23 +21,43 @@ import {
   EmploymentWorkRecordEntity,
   EquipmentRentalBookingEntity,
   EquipmentRentalListingEntity,
+  FriendRequestEntity,
+  FriendshipEntity,
+  IdempotencyRecordEntity,
   InventoryEntity,
   JobBidApplicationEntity,
   LandPlotEntity,
   LoanEntity,
   MarketplaceReviewEntity,
+  MultiplayerRoomEntity,
+  MultiplayerRoomMemberEntity,
   OnlineWorkerProfileEntity,
   OwnershipCertificateEntity,
+  PlayerBlockEntity,
   PlayerEntity,
   PlayerMaterialListingEntity,
+  PlayerNotificationEntity,
+  PlayerOnlineProfileEntity,
   PlayerOwnedEquipmentEntity,
   PlayerTradeTransactionEntity,
+  RegisteredAccountEntity,
+  SecurityAuditLogEntity,
+  SessionTokenEntity,
   TransactionRecordEntity,
 } from './entities';
 
+validateEnvOrThrow();
+
+const dbUrl = (process.env.DATABASE_URL || '').trim();
+if (!dbUrl) {
+  throw new Error(
+    `DATABASE_URL is required for TypeORM DataSource (current: ${redactDatabaseUrl(dbUrl)}). Configure Backend/.env.`,
+  );
+}
+
 export const AppDataSource = new DataSource({
   type: 'postgres',
-  url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/civil_empire',
+  url: dbUrl,
   synchronize: false,
   logging: false,
   entities: [
@@ -52,6 +83,25 @@ export const AppDataSource = new DataSource({
     EquipmentRentalListingEntity,
     EquipmentRentalBookingEntity,
     MarketplaceReviewEntity,
+    RegisteredAccountEntity,
+    PlayerOnlineProfileEntity,
+    MultiplayerRoomEntity,
+    SessionTokenEntity,
+    CoopActivityEntity,
+    FriendRequestEntity,
+    FriendshipEntity,
+    PlayerBlockEntity,
+    ConstructionCompanyEntity,
+    CompanyMembershipEntity,
+    CompanyInvitationEntity,
+    ChatMessageEntity,
+    ChatReadCursorEntity,
+    ChatReportEntity,
+    PlayerNotificationEntity,
+    AdRewardClaimEntity,
+    IdempotencyRecordEntity,
+    MultiplayerRoomMemberEntity,
+    SecurityAuditLogEntity,
   ],
   migrations: ['dist/database/migrations/*.js'],
 });

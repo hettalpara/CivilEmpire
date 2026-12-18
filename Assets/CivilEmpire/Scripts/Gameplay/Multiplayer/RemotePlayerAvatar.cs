@@ -43,6 +43,10 @@ namespace CivilEmpire.Multiplayer
         private float _lastPacketTime;
         private float _prevYaw;
         private string _connectionStatus = "Connected";
+        private static readonly int AnimSpeedHash = Animator.StringToHash("Speed");
+        private static readonly int AnimSpeedNormHash = Animator.StringToHash("SpeedNorm");
+        private static readonly int AnimIsGroundedHash = Animator.StringToHash("IsGrounded");
+        private static readonly int AnimIsWorkingHash = Animator.StringToHash("IsWorking");
 
         public string PlayerId { get; private set; }
         public string DisplayName { get; private set; }
@@ -139,15 +143,15 @@ namespace CivilEmpire.Multiplayer
             }
             else if (_cachedAnimator != null && _cachedAnimator.runtimeAnimatorController != null)
             {
-                if (_hasSpeed) _cachedAnimator.SetFloat("Speed", _targetSpeed, 0.08f, Time.deltaTime);
-                if (_hasSpeedNorm) _cachedAnimator.SetFloat("SpeedNorm", Mathf.Clamp01(_targetSpeed / 9.0f), 0.08f, Time.deltaTime);
-                if (_hasIsGrounded) _cachedAnimator.SetBool("IsGrounded", _targetGrounded);
+                if (_hasSpeed) _cachedAnimator.SetFloat(AnimSpeedHash, _targetSpeed, 0.08f, Time.deltaTime);
+                if (_hasSpeedNorm) _cachedAnimator.SetFloat(AnimSpeedNormHash, Mathf.Clamp01(_targetSpeed / 9.0f), 0.08f, Time.deltaTime);
+                if (_hasIsGrounded) _cachedAnimator.SetBool(AnimIsGroundedHash, _targetGrounded);
             }
 
             if (_cachedAnimator != null && _cachedAnimator.runtimeAnimatorController != null && _hasIsWorking)
             {
                 bool working = string.Equals(_targetAnimState, "Work", StringComparison.OrdinalIgnoreCase);
-                _cachedAnimator.SetBool("IsWorking", working);
+                _cachedAnimator.SetBool(AnimIsWorkingHash, working);
             }
         }
 

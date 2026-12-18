@@ -28,6 +28,7 @@ namespace CivilEmpire.UI
             SessionBrowser,
             CoopProjects,
             PlayerTrading,
+            SocialCompanies,
             MultiSettings
         }
 
@@ -40,6 +41,8 @@ namespace CivilEmpire.UI
         private readonly CoopProjectDashboardView _coopView;
         private readonly PlayerTradingService _trading;
         private readonly PlayerTradingDashboardView _tradingView;
+        private readonly SocialAndCompanyService _social;
+        private readonly SocialCompanyDashboardView _socialView;
         private readonly Action<string> _setBanner;
         private readonly Action _rebuildParent;
 
@@ -59,11 +62,12 @@ namespace CivilEmpire.UI
         private string _editBio = string.Empty;
         private int _editProfessionIdx = 0;
         private bool _editPublicProfile = true;
-        private string _serverUrlDraft = "http://127.0.0.1:4000/api/v1";
+        private string _serverUrlDraft = BackendApiClient.GetBuildDefaultApiUrl();
 
         public MultiSubTab ActiveSubTab => _subTab;
         public CoopProjectDashboardView CoopView => _coopView;
         public PlayerTradingDashboardView TradingView => _tradingView;
+        public SocialCompanyDashboardView SocialView => _socialView;
 
         public MultiplayerSessionPanel(
             MultiplayerManager mp,
@@ -74,7 +78,8 @@ namespace CivilEmpire.UI
             Action<string> setBanner,
             Action rebuildParent,
             CoopConstructionManager coop = null,
-            PlayerTradingService trading = null)
+            PlayerTradingService trading = null,
+            SocialAndCompanyService social = null)
         {
             _mp = mp;
             _auth = auth;
@@ -83,6 +88,7 @@ namespace CivilEmpire.UI
             _land = land;
             _coop = coop ?? UnityEngine.Object.FindAnyObjectByType<CoopConstructionManager>();
             _trading = trading ?? UnityEngine.Object.FindAnyObjectByType<PlayerTradingService>();
+            _social = social ?? UnityEngine.Object.FindAnyObjectByType<SocialAndCompanyService>();
             _setBanner = setBanner;
             _rebuildParent = rebuildParent;
             var marketMgr = UnityEngine.Object.FindAnyObjectByType<MaterialsMarketManager>();
@@ -100,6 +106,13 @@ namespace CivilEmpire.UI
                 marketMgr,
                 fleetMgr,
                 _setBanner,
+                _rebuildParent);
+            _socialView = new SocialCompanyDashboardView(
+                _social,
+                _mp,
+                _coop,
+                _setBanner,
+                OpenSubTab,
                 _rebuildParent);
 
             if (_auth != null && _auth.CurrentProfile != null)
@@ -152,6 +165,8 @@ namespace CivilEmpire.UI
             int coopCount = _coop != null ? _coop.Projects.Count : 0;
             AddSubBtn(strip, $"Co-op Projects ({coopCount})", MultiSubTab.CoopProjects);
             AddSubBtn(strip, "Trading & Rentals", MultiSubTab.PlayerTrading);
+            int unreadNotifs = _social != null ? _social.UnreadNotificationCount : 0;
+            AddSubBtn(strip, unreadNotifs > 0 ? $"Social & Co. ({unreadNotifs})" : "Social & Co.", MultiSubTab.SocialCompanies);
             AddSubBtn(strip, "Multi Settings", MultiSubTab.MultiSettings);
 
             // Status strip
@@ -186,6 +201,9 @@ namespace CivilEmpire.UI
                     break;
                 case MultiSubTab.PlayerTrading:
                     _tradingView?.BuildTradingUI(body);
+                    break;
+                case MultiSubTab.SocialCompanies:
+                    _socialView?.BuildSocialUI(body);
                     break;
                 case MultiSubTab.MultiSettings:
                     BuildMultiSettings(body);

@@ -2,8 +2,12 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
+  HttpException,
+  HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
@@ -12,6 +16,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { DataSource } from 'typeorm';
+import { isPostgresRequired, isProductionMode, JWT_AUDIENCE, JWT_ISSUER } from '../config/env.config';
 import { EconomyService } from '../services/economy.service';
 import { BASE_MATERIAL_PRICES, SIX_BANKS } from '../services/domain-constants';
 import { CoopConstructionService, CoopRole } from '../services/coop-construction.service';
@@ -20,6 +26,7 @@ import { MultiplayerGateway } from '../services/multiplayer.gateway';
 import { MultiplayerSessionService } from '../services/multiplayer-session.service';
 import { PlayerTradingService, QualityGrade, RentalPricingMode } from '../services/player-trading.service';
 import { RedisCacheService } from '../services/redis-cache.service';
+import { ChatChannelType, CompanyRole, SocialCompanyService } from '../services/social-company.service';
 
 @Controller('api/v1')
 export class GameController {
@@ -32,14 +39,33 @@ export class GameController {
     private readonly labourMarket: LabourMarketplaceService,
     private readonly coop: CoopConstructionService,
     private readonly trading: PlayerTradingService,
+    private readonly social: SocialCompanyService,
+    @Optional() private readonly dataSource?: DataSource,
   ) {}
 
   @Get('health')
-  health() {
+  async health() {
+    let databaseConnected = false;
+    let databaseError: string | null = null;
+    if (this.dataSource && this.dataSource.isInitialized) {
+      try {
+        await this.dataSource.query('SELECT 1');
+        databaseConnected = true;
+      } catch (e) {
+        databaseError = e instanceof Error ? e.message : 'Database ping failed';
+      }
+    }
+    const databaseRequired = isPostgresRequired();
+    const redisStatus = this.redis.getStatus();
     return {
-      status: 'ok',
+      status: !databaseRequired || databaseConnected ? 'ok' : 'degraded',
       service: 'civil-empire-backend',
-      redisConnected: this.redis.isRedisConnected(),
+      databaseRequired,
+      databaseConnected,
+      databaseError,
+      redisConnected: redisStatus.redisConnected,
+      coordinationMode: redisStatus.mode,
+      redisStatus,
       timestamp: new Date().toISOString(),
     };
   }
@@ -48,14 +74,20 @@ export class GameController {
   async register(
     @Body() body: { email: string; password: string; username: string; profession?: string },
   ) {
+    const rl = await this.redis.consumeRateLimit(`auth:reg:${(body.email || 'anon').toLowerCase()}`, 10, 60);
+    if (!rl.allowed) {
+      throw new HttpException('Too many registration attempts. Please retry shortly.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const { account, profile } = this.mpSessions.registerAccount(
       body.email,
       body.password,
       body.username,
       body.profession,
+      true,
     );
     const player = await this.economy.getOrCreatePlayer(account.playerId, account.username, null, null);
-    const session = this.mpSessions.createSessionRecord(player.id);
+    const session = this.mpSessions.createSessionRecord(player.id, true);
+    await this.mpSessions.flushRegistrationAndSession(player.id, session.sessionId);
     const accessToken = await this.jwt.signAsync({
       sub: player.id,
       username: player.username,
@@ -90,16 +122,22 @@ export class GameController {
     },
   ) {
     const provider = (body.provider || 'guest').toLowerCase();
+    const rateKey = `auth:login:${provider}:${(body.email || body.deviceId || body.username || 'anon').toLowerCase()}`;
+    const rl = await this.redis.consumeRateLimit(rateKey, 25, 60);
+    if (!rl.allowed) {
+      throw new HttpException('Too many authentication attempts. Try again shortly.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     let playerId = '';
     let username = (body.username || 'CivilBuilder').slice(0, 32);
     let firebaseUid: string | null = null;
 
     if (provider === 'registered') {
-      const account = this.mpSessions.verifyCredentials(body.email || '', body.password || '');
+      const account = await this.mpSessions.verifyCredentialsAsync(body.email || '', body.password || '');
       playerId = account.playerId;
       username = account.username;
     } else if (provider === 'firebase') {
-      if (process.env.ALLOW_DEV_FIREBASE_STUB !== 'true') {
+      if (isProductionMode() || process.env.ALLOW_DEV_FIREBASE_STUB !== 'true') {
         throw new UnauthorizedException('Firebase Admin SDK credentials are not configured on this server.');
       }
       if (!body.idToken || body.idToken.length < 16) {
@@ -108,12 +146,21 @@ export class GameController {
       firebaseUid = `fb_${body.idToken.slice(0, 16)}`;
       playerId = firebaseUid;
     } else {
-      playerId = `p_${(body.deviceId || username).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'guest'}`;
+      if (isProductionMode() || process.env.ALLOW_GUEST_LOGIN === 'false') {
+        throw new UnauthorizedException('Anonymous guest login is disabled in production; use registered authentication.');
+      }
+      const cleanSeed = (body.deviceId || username).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'guest';
+      playerId = `p_${cleanSeed}`;
     }
 
     const player = await this.economy.getOrCreatePlayer(playerId, username, firebaseUid, body.deviceId || null);
-    const profile = this.mpSessions.upsertProfile(player.id, player.username, undefined, undefined, player.xp);
-    const session = this.mpSessions.createSessionRecord(player.id);
+    if (player.isFrozen) {
+      throw new ForbiddenException('Account frozen by administrator.');
+    }
+    const profile = this.mpSessions.upsertProfile(player.id, player.username, undefined, undefined, player.xp, true);
+    const session = this.mpSessions.createSessionRecord(player.id, true);
+    await this.mpSessions.flushProfile(player.id);
+    await this.mpSessions.flushSession(session.sessionId);
     const accessToken = await this.jwt.signAsync({
       sub: player.id,
       username: player.username,
@@ -140,8 +187,32 @@ export class GameController {
     const authPayload = await this.extractAuthPayload(req);
     if (authPayload.sessionId) {
       this.mpSessions.revokeSession(authPayload.sessionId, authPayload.sub);
+      await this.mpSessions.flushSession(authPayload.sessionId);
+      await this.mpSessions.flushProfile(authPayload.sub);
+      this.gateway.disconnectPlayer(authPayload.sub, 'Logged out');
     }
     return { loggedOut: true };
+  }
+
+  @Get('economy/me')
+  async getMyAuthoritativeEconomy(@Req() req: { headers: Record<string, string | undefined> }) {
+    const playerId = await this.extractPlayerId(req);
+    const player = await this.economy.getPlayer(playerId);
+    const [plots, inventory] = await Promise.all([
+      this.economy.listPlots(),
+      this.economy.listInventory(playerId),
+    ]);
+    return {
+      playerId: player.id,
+      username: player.username,
+      cashBalance: player.cashBalance,
+      creditScore: player.creditScore,
+      xp: player.xp,
+      unlockedWorkerSlots: player.unlockedWorkerSlots,
+      gameMode: player.gameMode,
+      ownedPlotIds: plots.filter((p) => p.ownerId === playerId).map((p) => p.plotId),
+      inventory,
+    };
   }
 
   @Get('players/me')
@@ -163,7 +234,9 @@ export class GameController {
     },
   ) {
     const playerId = await this.extractPlayerId(req);
-    return this.mpSessions.updateProfile(playerId, body || {});
+    const updated = this.mpSessions.updateProfile(playerId, body || {});
+    await this.mpSessions.flushProfile(playerId);
+    return updated;
   }
 
   @Get('players/:playerId/profile')
@@ -182,12 +255,13 @@ export class GameController {
     @Query('includePrivate') includePrivate?: string,
     @Query('region') region?: string,
   ) {
-    await this.extractPlayerId(req);
-    return this.mpSessions.listSessions({
+    const requesterId = await this.extractPlayerId(req);
+    const rooms = this.mpSessions.listSessions({
       search,
       includePrivate: includePrivate === 'true',
       region,
     });
+    return rooms.filter((r) => !r.isPrivate || this.mpSessions.canInspectRoom(r.roomId, requesterId));
   }
 
   @Post('multiplayer/sessions')
@@ -205,7 +279,10 @@ export class GameController {
     },
   ) {
     const playerId = await this.extractPlayerId(req);
-    return this.mpSessions.createRoom(playerId, body);
+    const room = this.mpSessions.createRoom(playerId, body);
+    await this.mpSessions.flushRoom(room.roomId);
+    await this.mpSessions.flushProfile(playerId);
+    return room;
   }
 
   @Post('multiplayer/sessions/:roomId/join')
@@ -216,6 +293,7 @@ export class GameController {
   ) {
     const playerId = await this.extractPlayerId(req);
     const summary = this.mpSessions.joinRoom(roomId, playerId, body?.joinCode);
+    await this.mpSessions.flushProfile(playerId);
     const members = this.mpSessions.getRoomPresence(roomId);
     const selfMember = this.mpSessions.getMemberInRoom(roomId, playerId);
     if (selfMember) this.gateway.broadcastPlayerJoined(roomId, selfMember);
@@ -230,6 +308,8 @@ export class GameController {
   ) {
     const playerId = await this.extractPlayerId(req);
     const res = this.mpSessions.leaveRoom(roomId, playerId);
+    await this.mpSessions.flushRoom(roomId);
+    await this.mpSessions.flushProfile(playerId);
     this.gateway.broadcastPlayerLeft(roomId, playerId);
     if (!res.roomClosed) {
       try {
@@ -246,7 +326,10 @@ export class GameController {
     @Req() req: { headers: Record<string, string | undefined> },
     @Param('roomId') roomId: string,
   ) {
-    await this.extractPlayerId(req);
+    const playerId = await this.extractPlayerId(req);
+    if (!this.mpSessions.canInspectRoom(roomId, playerId)) {
+      throw new ForbiddenException('Access denied: private room roster restricted to joined members.');
+    }
     return this.mpSessions.getRoomPresence(roomId);
   }
 
@@ -312,7 +395,10 @@ export class GameController {
     @Req() req: { headers: Record<string, string | undefined> },
     @Param('roomId') roomId: string,
   ) {
-    await this.extractPlayerId(req);
+    const playerId = await this.extractPlayerId(req);
+    if (!this.mpSessions.canInspectRoom(roomId, playerId)) {
+      throw new ForbiddenException('Access denied: private room presence restricted to joined members.');
+    }
     return this.mpSessions.getRoomPresence(roomId);
   }
 
@@ -445,8 +531,19 @@ export class GameController {
     @Req() req: { headers: Record<string, string | undefined> },
     @Body() body: { room: string; plotId: string; stage: number; progress: number; completed: boolean },
   ) {
-    await this.extractPlayerId(req);
-    this.gateway.server?.to(body.room || 'CivilCity-Global-01').emit('remote_construction', body);
+    const playerId = await this.extractPlayerId(req);
+    const roomId = body.room || 'CivilCity-Global-01';
+    if (!this.mpSessions.isPlayerInRoom(roomId, playerId)) {
+      throw new ForbiddenException('You must join the multiplayer session before broadcasting construction state.');
+    }
+    const plot = body.plotId ? await this.economy.findPlotById(body.plotId) : null;
+    if (plot && plot.ownerId !== playerId) {
+      const coopOk = await this.coop.isActiveProjectMemberByPlot(plot.plotId, playerId);
+      if (!coopOk) {
+        throw new ForbiddenException('Not authorized to broadcast construction progress for another player plot.');
+      }
+    }
+    this.gateway.server?.to(roomId).emit('remote_construction', { ...body, playerId });
     return { synced: true };
   }
 
@@ -725,7 +822,7 @@ export class GameController {
     @Param('projectId') projectId: string,
   ) {
     const playerId = await this.extractPlayerId(req);
-    return this.coop.buildProjectSnapshot(projectId, playerId);
+    return this.coop.buildProjectSnapshotAuthorized(projectId, playerId);
   }
 
   @Post('coop/projects')
@@ -1117,8 +1214,340 @@ export class GameController {
     return this.trading.getPlayerHistoryAndRentals(playerId);
   }
 
+  // ===== PHASE 11F: FRIENDS, BLOCKING, COMPANIES, REAL-TIME CHAT & NOTIFICATIONS =====
+
+  @Get('social/search')
+  async searchPlayers(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('q') q?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return { players: await this.social.searchPlayers(actorId, q || '') };
+  }
+
+  @Get('social/friends')
+  async getFriendsOverview(@Req() req: { headers: Record<string, string | undefined> }) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.getFriendsOverview(actorId);
+  }
+
+  @Post('social/friends/request')
+  async sendFriendRequest(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { targetPlayerId: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.sendFriendRequest(actorId, body.targetPlayerId);
+    this.gateway.broadcastSocialEvent('friend_updated', res.request, [actorId, res.request.recipientId]);
+    this.gateway.broadcastSocialEvent('notification_received', res.notification, [res.request.recipientId]);
+    return res.request;
+  }
+
+  @Post('social/friends/requests/:requestId/respond')
+  async respondFriendRequest(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('requestId') requestId: string,
+    @Body() body: { accept: boolean },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.respondFriendRequest(actorId, requestId, Boolean(body.accept));
+    this.gateway.broadcastSocialEvent('friend_updated', res.request, [res.request.requesterId, res.request.recipientId]);
+    if (res.notification) {
+      this.gateway.broadcastSocialEvent('notification_received', res.notification, [res.request.requesterId]);
+    }
+    return res.request;
+  }
+
+  @Post('social/friends/requests/:requestId/cancel')
+  async cancelFriendRequest(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('requestId') requestId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const cancelled = await this.social.cancelFriendRequest(actorId, requestId);
+    this.gateway.broadcastSocialEvent('friend_updated', cancelled, [cancelled.requesterId, cancelled.recipientId]);
+    return cancelled;
+  }
+
+  @Post('social/friends/:friendId/remove')
+  async removeFriend(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('friendId') friendId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.removeFriend(actorId, friendId);
+    this.gateway.broadcastSocialEvent('friend_updated', res, [actorId, friendId]);
+    return res;
+  }
+
+  @Post('social/block')
+  async blockPlayer(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { targetPlayerId: string; reason?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const b = await this.social.blockPlayer(actorId, body.targetPlayerId, body.reason);
+    this.gateway.broadcastSocialEvent('friend_updated', b, [actorId, body.targetPlayerId]);
+    return b;
+  }
+
+  @Post('social/unblock')
+  async unblockPlayer(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { targetPlayerId: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.unblockPlayer(actorId, body.targetPlayerId);
+  }
+
+  @Post('social/invite')
+  async inviteFriendToActivity(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { targetPlayerId: string; inviteType: 'Session' | 'CoopProject'; targetId: string; role?: CoopRole },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const prof = this.mpSessions.getOwnProfile(actorId);
+    if (body.inviteType === 'CoopProject') {
+      const invRes = await this.coop.invitePlayer(actorId, body.targetId, {
+        targetPlayerId: body.targetPlayerId,
+        role: body.role || 'Worker',
+        responsibility: `Invited by friend ${prof.displayName}`,
+      });
+      const n = await this.social.pushNotification(
+        body.targetPlayerId,
+        'Project',
+        'Co-op Project Invitation',
+        `${prof.displayName} invited you to project '${invRes.snapshot.projectName}'.`,
+        'CoopProjects',
+        invRes.snapshot.projectId,
+      );
+      this.gateway.broadcastSocialEvent('notification_received', n, [body.targetPlayerId]);
+      return { invited: true, projectId: invRes.snapshot.projectId };
+    }
+    const n = await this.social.pushNotification(
+      body.targetPlayerId,
+      'Project',
+      'Multiplayer Session Invitation',
+      `${prof.displayName} invited you to join session '${body.targetId}'.`,
+      'SessionBrowser',
+      body.targetId,
+    );
+    this.gateway.broadcastSocialEvent('notification_received', n, [body.targetPlayerId]);
+    return { invited: true, roomId: body.targetId };
+  }
+
+  @Get('companies/me')
+  async getMyCompany(@Req() req: { headers: Record<string, string | undefined> }) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.getCompanyDashboard(actorId);
+  }
+
+  @Get('companies/:companyId')
+  async getCompanyById(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.getCompanyDashboard(actorId, companyId);
+  }
+
+  @Post('companies')
+  async createCompany(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { name: string; logoCode?: string; description?: string; specialization?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.createCompany(actorId, body);
+    this.gateway.broadcastSocialEvent('company_updated', res, [actorId]);
+    return res;
+  }
+
+  @Post('companies/:companyId/invite')
+  async inviteToCompany(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+    @Body() body: { targetPlayerId: string; proposedRole?: CompanyRole },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.inviteToCompany(actorId, companyId, body.targetPlayerId, body.proposedRole);
+    this.gateway.broadcastSocialEvent('company_updated', res.invitation, [actorId, body.targetPlayerId]);
+    this.gateway.broadcastSocialEvent('notification_received', res.notification, [body.targetPlayerId]);
+    return res.invitation;
+  }
+
+  @Post('companies/invitations/:invitationId/respond')
+  async respondToCompanyInvitation(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('invitationId') invitationId: string,
+    @Body() body: { accept: boolean },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.respondToCompanyInvitation(actorId, invitationId, Boolean(body.accept));
+    this.gateway.broadcastSocialEvent('company_updated', res, [actorId, res.invitation.inviterId]);
+    if (res.notification) {
+      this.gateway.broadcastSocialEvent('notification_received', res.notification, [res.notification.playerId]);
+    }
+    return res;
+  }
+
+  @Post('companies/:companyId/members/:targetPlayerId/role')
+  async changeCompanyMemberRole(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+    @Param('targetPlayerId') targetPlayerId: string,
+    @Body() body: { role: CompanyRole },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const dash = await this.social.changeMemberRole(actorId, companyId, targetPlayerId, body.role);
+    this.gateway.broadcastSocialEvent('company_updated', dash, [actorId, targetPlayerId]);
+    return dash;
+  }
+
+  @Post('companies/:companyId/members/:targetPlayerId/remove')
+  async removeCompanyMember(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+    @Param('targetPlayerId') targetPlayerId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const dash = await this.social.removeCompanyMember(actorId, companyId, targetPlayerId);
+    this.gateway.broadcastSocialEvent('company_updated', dash, [actorId, targetPlayerId]);
+    return dash;
+  }
+
+  @Post('companies/:companyId/leave')
+  async leaveCompany(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.leaveCompany(actorId, companyId);
+    this.gateway.broadcastSocialEvent('company_updated', res, [actorId]);
+    return res;
+  }
+
+  @Post('companies/:companyId/transfer-ownership')
+  async transferCompanyOwnership(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+    @Body() body: { targetPlayerId: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.transferOwnership(actorId, companyId, body.targetPlayerId);
+    this.gateway.broadcastSocialEvent('company_updated', res, [actorId, body.targetPlayerId]);
+    if (res.notification) {
+      this.gateway.broadcastSocialEvent('notification_received', res.notification, [body.targetPlayerId]);
+    }
+    return res;
+  }
+
+  @Post('companies/:companyId/assign-project')
+  async assignCompanyMemberToProject(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('companyId') companyId: string,
+    @Body() body: { projectId: string; targetPlayerId: string; coopRole?: CoopRole; responsibility?: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    const res = await this.social.assignMemberToCoopProject(
+      actorId,
+      companyId,
+      body.projectId,
+      body.targetPlayerId,
+      body.coopRole,
+      body.responsibility,
+    );
+    this.gateway.broadcastSocialEvent('notification_received', res.notification, [body.targetPlayerId]);
+    this.emitCoopSnapshot(res.project, 'coop_members_updated');
+    return res.project;
+  }
+
+  @Get('chat/:channelType/:targetId/messages')
+  async getChatMessages(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('channelType') channelType: ChatChannelType,
+    @Param('targetId') targetId: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.getChatHistory(
+      actorId,
+      channelType,
+      targetId,
+      limit ? Number(limit) : 40,
+      offset ? Number(offset) : 0,
+    );
+  }
+
+  @Post('chat/send')
+  async sendChatMessage(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { channelType: ChatChannelType; targetId: string; content: string },
+  ) {
+    const senderId = await this.extractPlayerId(req);
+    const res = await this.social.sendChatMessage(senderId, body);
+    const targets = Array.from(new Set([senderId, ...res.recipientPlayerIds]));
+    this.gateway.broadcastChatMessage(body.channelType, res.message.channelId, res.message, targets);
+    if (body.channelType === 'Private' && res.recipientPlayerIds.length > 0) {
+      this.gateway.broadcastSocialEvent('notification_received', {
+        category: 'Chat',
+        title: `Message from ${res.message.senderName}`,
+        message: res.message.content,
+        targetRoute: 'PrivateChat',
+        referenceId: senderId,
+      }, res.recipientPlayerIds);
+    }
+    return res.message;
+  }
+
+  @Post('chat/read')
+  async markChatRead(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { channelType: ChatChannelType; targetId: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.markChannelRead(actorId, body.channelType, body.targetId);
+  }
+
+  @Post('chat/report')
+  async reportChatMessage(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Body() body: { messageId: string; reason: string },
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.reportChatMessage(actorId, body.messageId, body.reason);
+  }
+
+  @Get('notifications')
+  async getNotifications(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Query('limit') limit?: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.listNotifications(actorId, limit ? Number(limit) : 50);
+  }
+
+  @Post('notifications/:notificationId/read')
+  async markNotificationRead(
+    @Req() req: { headers: Record<string, string | undefined> },
+    @Param('notificationId') notificationId: string,
+  ) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.markNotificationRead(actorId, notificationId);
+  }
+
+  @Post('notifications/read-all')
+  async markAllNotificationsRead(@Req() req: { headers: Record<string, string | undefined> }) {
+    const actorId = await this.extractPlayerId(req);
+    return this.social.markAllNotificationsRead(actorId);
+  }
+
   private async extractPlayerId(req: { headers: Record<string, string | undefined> }): Promise<string> {
     const payload = await this.extractAuthPayload(req);
+    const player = await this.economy.getPlayer(payload.sub);
+    if (player.isFrozen) {
+      throw new ForbiddenException('Account frozen by administrator.');
+    }
     return payload.sub;
   }
 
@@ -1129,8 +1558,12 @@ export class GameController {
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     if (!token) throw new UnauthorizedException('Missing Bearer token');
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string; sessionId?: string }>(token);
-      if (!this.mpSessions.isSessionValid(payload.sessionId)) {
+      const payload = await this.jwt.verifyAsync<{ sub: string; sessionId?: string }>(token, {
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE,
+        algorithms: ['HS256'],
+      });
+      if (!payload?.sub || !(await this.mpSessions.isSessionValidAsync(payload.sessionId))) {
         throw new UnauthorizedException('Session revoked or expired');
       }
       return payload;

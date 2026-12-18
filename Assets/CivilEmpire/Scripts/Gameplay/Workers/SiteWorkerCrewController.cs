@@ -48,6 +48,13 @@ namespace CivilEmpire.Construction
 
         public int ActiveAgentCount => _agents.Count;
 
+        private static readonly int AnimSpeedHash = Animator.StringToHash("Speed");
+        private static readonly int AnimSpeedNormHash = Animator.StringToHash("SpeedNorm");
+        private static readonly int AnimIsGroundedHash = Animator.StringToHash("IsGrounded");
+        private static readonly int AnimIsWorkingHash = Animator.StringToHash("IsWorking");
+        private static readonly int AnimWorkVariantHash = Animator.StringToHash("WorkVariant");
+        private readonly Collider[] _avoidanceBuffer = new Collider[24];
+
         private void Awake()
         {
             _site = GetComponent<ConstructionSite>();
@@ -75,7 +82,7 @@ namespace CivilEmpire.Construction
 
         private void OnStageUpdated(ConstructionStageUpdatedEvent evt)
         {
-            if (_site?.Plot != null && evt.PlotId == _site.Plot.PlotId) SyncCrew();
+            if (evt.IsCompleted && _site?.Plot != null && evt.PlotId == _site.Plot.PlotId) SyncCrew();
         }
 
         private void Update()
@@ -325,10 +332,10 @@ namespace CivilEmpire.Construction
             Vector3 probe = origin + Vector3.up * 0.85f;
 
             // Repel from walls, vehicles, fences, and equipment colliders while ignoring ground slab / plot trigger
-            Collider[] nearby = Physics.OverlapSphere(probe + desiredDir * 1.1f, 1.35f);
-            for (int i = 0; i < nearby.Length; i++)
+            int nearbyCount = Physics.OverlapSphereNonAlloc(probe + desiredDir * 1.1f, 1.35f, _avoidanceBuffer);
+            for (int i = 0; i < nearbyCount; i++)
             {
-                var col = nearby[i];
+                var col = _avoidanceBuffer[i];
                 if (col == null || col.isTrigger || col is TerrainCollider) continue;
                 if (col.transform.IsChildOf(transform) && col.gameObject.name.StartsWith("SiteWorker_")) continue;
                 if (col.bounds.size.y < 0.35f && col.bounds.size.x > 6f) continue; // ground/slab floor
@@ -359,15 +366,15 @@ namespace CivilEmpire.Construction
         private static void ApplyAnimatorParams(Animator anim, float speed, float speedNorm, bool isWorking, int workVariant)
         {
             if (anim == null || anim.runtimeAnimatorController == null) return;
-            anim.SetFloat("Speed", speed);
-            anim.SetFloat("SpeedNorm", speedNorm);
-            anim.SetBool("IsGrounded", true);
+            anim.SetFloat(AnimSpeedHash, speed);
+            anim.SetFloat(AnimSpeedNormHash, speedNorm);
+            anim.SetBool(AnimIsGroundedHash, true);
 
             for (int i = 0; i < anim.parameterCount; i++)
             {
-                var p = anim.GetParameter(i);
-                if (p.name == "IsWorking") anim.SetBool("IsWorking", isWorking);
-                else if (p.name == "WorkVariant") anim.SetInteger("WorkVariant", workVariant);
+                int hash = anim.GetParameter(i).nameHash;
+                if (hash == AnimIsWorkingHash) anim.SetBool(AnimIsWorkingHash, isWorking);
+                else if (hash == AnimWorkVariantHash) anim.SetInteger(AnimWorkVariantHash, workVariant);
             }
         }
 

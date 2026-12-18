@@ -28,6 +28,12 @@ namespace CivilEmpire.Tests.PlayMode
             yield return null;
 
             new LandRegistrySaveService().Delete();
+            var saveSetup = new LocalSaveService();
+            saveSetup.DeleteSlot("autosave");
+            saveSetup.DeleteSlot("construction_projects_v1_workers");
+            saveSetup.DeleteSlot("construction_projects_v1_banking");
+            saveSetup.DeleteSlot("construction_projects_v1_market");
+            saveSetup.DeleteSlot("construction_projects_v1");
             var host = new GameObject("TestBootstrap");
             var boot = host.AddComponent<CityWorldBootstrap>();
             yield return null;
@@ -93,6 +99,12 @@ namespace CivilEmpire.Tests.PlayMode
             Assert.Greater(proceeds, 50_000);
 
             new LandRegistrySaveService().Delete();
+            var saveCleanup = new LocalSaveService();
+            saveCleanup.DeleteSlot("autosave");
+            saveCleanup.DeleteSlot("construction_projects_v1_workers");
+            saveCleanup.DeleteSlot("construction_projects_v1_banking");
+            saveCleanup.DeleteSlot("construction_projects_v1_market");
+            saveCleanup.DeleteSlot("construction_projects_v1");
             Object.Destroy(host);
         }
     }

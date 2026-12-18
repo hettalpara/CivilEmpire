@@ -939,6 +939,16 @@ namespace CivilEmpire.Construction
             catch { }
         }
 
+        public void ResetModeScopedState()
+        {
+            _projects.Clear();
+            _activityFeed.Clear();
+            _lastAppliedSeqByProject.Clear();
+            ActiveProjectId = string.Empty;
+            if (IsLiveBackendMode) RefreshProjects();
+            EventBus.Publish(new CoopProjectUpdatedEvent(string.Empty, "Switched co-op mode state"));
+        }
+
         private static string ExtractError(string body, string fallback)
         {
             if (string.IsNullOrWhiteSpace(body)) return fallback;

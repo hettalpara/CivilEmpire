@@ -1109,6 +1109,22 @@ namespace CivilEmpire.Market
 
         private static string Escape(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
+        public void ResetModeScopedState()
+        {
+            _materialListings.Clear();
+            _rentalListings.Clear();
+            _purchases.Clear();
+            _sales.Clear();
+            _rentals.Clear();
+            _ownedEquipment.Clear();
+            _simReviews.Clear();
+            _simIdem.Clear();
+            CachedReputation = null;
+            if (IsLiveBackendMode) RefreshMarketplace();
+            else SeedSimulatedMarketplace();
+            EventBus.Publish(new PlayerTradingUpdatedEvent("Reset mode trading cache"));
+        }
+
         private static string ExtractErr(string raw, string fallback)
         {
             if (string.IsNullOrEmpty(raw)) return fallback;

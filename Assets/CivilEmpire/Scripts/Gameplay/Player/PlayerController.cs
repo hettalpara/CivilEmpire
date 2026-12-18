@@ -82,6 +82,7 @@ namespace CivilEmpire.Player
         private IWorldInteractable _focused;
         private LandPlot _focusedPlot;
         private string _lastPrompt;
+        private readonly Collider[] _overlapBuffer = new Collider[24];
 
         public string PlayerName => playerName;
         public LandPlot FocusedPlot => _focusedPlot;
@@ -440,13 +441,13 @@ namespace CivilEmpire.Player
 
             if (next == null)
             {
-                Collider[] nearby = Physics.OverlapSphere(transform.position + Vector3.up, 4.2f, interactMask, QueryTriggerInteraction.Collide);
+                int hitCount = Physics.OverlapSphereNonAlloc(transform.position + Vector3.up, 4.2f, _overlapBuffer, interactMask, QueryTriggerInteraction.Collide);
                 float bestDist = float.MaxValue;
-                for (int i = 0; i < nearby.Length; i++)
+                for (int i = 0; i < hitCount; i++)
                 {
-                    var candidate = nearby[i].GetComponentInParent<IWorldInteractable>();
+                    var candidate = _overlapBuffer[i].GetComponentInParent<IWorldInteractable>();
                     if (candidate == null) continue;
-                    float d = Vector3.Distance(transform.position, nearby[i].ClosestPoint(transform.position));
+                    float d = Vector3.Distance(transform.position, _overlapBuffer[i].ClosestPoint(transform.position));
                     if (d < bestDist)
                     {
                         bestDist = d;
@@ -460,11 +461,11 @@ namespace CivilEmpire.Player
             LandPlot nextPlot = next as LandPlot;
             if (nextPlot == null)
             {
-                Collider[] plotHits = Physics.OverlapSphere(transform.position + Vector3.up, 3.5f, interactMask, QueryTriggerInteraction.Collide);
+                int plotCount = Physics.OverlapSphereNonAlloc(transform.position + Vector3.up, 3.5f, _overlapBuffer, interactMask, QueryTriggerInteraction.Collide);
                 float bestDist = float.MaxValue;
-                for (int i = 0; i < plotHits.Length; i++)
+                for (int i = 0; i < plotCount; i++)
                 {
-                    var lp = plotHits[i].GetComponentInParent<LandPlot>();
+                    var lp = _overlapBuffer[i].GetComponentInParent<LandPlot>();
                     if (lp == null) continue;
                     float d = Vector3.Distance(transform.position, lp.InteractionPoint.position);
                     if (d < bestDist)

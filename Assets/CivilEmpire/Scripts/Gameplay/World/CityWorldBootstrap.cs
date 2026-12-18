@@ -62,6 +62,7 @@ namespace CivilEmpire.World
             EnsureSingleton<NetworkPlayerSyncController>("GameSystems");
             EnsureSingleton<OnlineJobsMarketplaceService>("GameSystems");
             EnsureSingleton<PlayerTradingService>("GameSystems");
+            EnsureSingleton<SocialAndCompanyService>("GameSystems");
             EnsureSingleton<RewardedAdsService>("GameSystems");
             EnsureSingleton<GameSessionCoordinator>("GameSystems");
             EnsureSingleton<CivilEmpireHUD>("GameUI");

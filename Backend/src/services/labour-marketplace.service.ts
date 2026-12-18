@@ -5,12 +5,14 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'crypto';
 import { Repository } from 'typeorm';
+import { isPostgresRequired } from '../config/env.config';
 import {
   EmployerJobPostingEntity,
   EmploymentContractEntity,
@@ -93,7 +95,11 @@ export class LabourMarketplaceService {
   }
 
   private get dbWorkersAvailable(): boolean {
-    return Boolean(this.workerRepo && this.workerRepo.manager?.connection?.isInitialized);
+    const ready = Boolean(this.workerRepo && this.workerRepo.manager?.connection?.isInitialized);
+    if (!ready && isPostgresRequired()) {
+      throw new InternalServerErrorException('USE_POSTGRES=true but LabourMarketplaceService PostgreSQL repository is uninitialized.');
+    }
+    return ready;
   }
 
   private redactWorkerProfile(w: OnlineWorkerProfileEntity) {
@@ -757,52 +763,62 @@ export class LabourMarketplaceService {
     employerId: string,
     recordId: string,
     approve: boolean,
-    idempotencyKey?: string,
+    _clientIdempotencyKey?: string,
   ): Promise<{ record: EmploymentWorkRecordEntity; contract: EmploymentContractEntity }> {
-    const rec = this.dbWorkersAvailable && this.workRepo
-      ? await this.workRepo.findOne({ where: { recordId } })
-      : this.memWorkRecords.get(recordId);
-    if (!rec) throw new NotFoundException(`Work record '${recordId}' not found.`);
-    if (rec.employerId !== employerId) {
-      throw new ForbiddenException('Only the employer can approve work and release payroll.');
+    const lockKey = `work:${recordId}`;
+    if (this.activeAcceptLocks.has(lockKey)) {
+      throw new ConflictException('Concurrent payroll approval already in progress.');
     }
-    if (rec.approvalStatus !== 'PendingApproval') {
-      throw new ConflictException(`Work record already processed (status: ${rec.approvalStatus}).`);
-    }
+    this.activeAcceptLocks.add(lockKey);
+    try {
+      const rec = this.dbWorkersAvailable && this.workRepo
+        ? await this.workRepo.findOne({ where: { recordId } })
+        : this.memWorkRecords.get(recordId);
+      if (!rec) throw new NotFoundException(`Work record '${recordId}' not found.`);
+      if (rec.employerId !== employerId) {
+        throw new ForbiddenException('Only the employer can approve work and release payroll.');
+      }
+      if (rec.approvalStatus !== 'PendingApproval') {
+        throw new ConflictException(`Work record already processed (status: ${rec.approvalStatus}).`);
+      }
 
-    const contract = await this.getContractForParty(employerId, rec.contractId);
-    if (!approve) {
-      rec.approvalStatus = 'Rejected';
-      if (this.dbWorkersAvailable && this.workRepo) await this.workRepo.save(rec);
+      const contract = await this.getContractForParty(employerId, rec.contractId);
+      if (!approve) {
+        rec.approvalStatus = 'Rejected';
+        if (this.dbWorkersAvailable && this.workRepo) await this.workRepo.save(rec);
+        return { record: rec, contract };
+      }
+
+      // Always key payroll idempotency strictly on authoritative server rec.recordId so client retries/keys cannot double-pay
+      const pay = await this.economy.settleEmploymentPayroll(
+        employerId,
+        rec.workerId,
+        rec.calculatedWage,
+        rec.plotId,
+        `Payroll [${contract.contractId}]: ${rec.taskSummary}`,
+        Math.max(10, Math.round(rec.hoursWorked * 8)),
+        `workpay:${rec.recordId}`,
+      );
+
+      rec.approvalStatus = 'Approved';
+      rec.payrollTransactionId = pay.transactionId;
+      contract.totalHoursWorked = Math.round((contract.totalHoursWorked + rec.hoursWorked) * 100) / 100;
+      contract.totalPaidAmount = Math.round((contract.totalPaidAmount + rec.calculatedWage) * 100) / 100;
+      contract.updatedAt = new Date();
+
+      const worker = await this.getOrInitWorkerEntity(rec.workerId);
+      worker.xp += Math.max(10, Math.round(rec.hoursWorked * 8));
+      worker.level = Math.max(1, 1 + Math.floor(worker.xp / 250));
+      await this.saveWorkerEntity(worker);
+
+      if (this.dbWorkersAvailable && this.workRepo && this.contractRepo) {
+        await this.workRepo.save(rec);
+        await this.contractRepo.save(contract);
+      }
       return { record: rec, contract };
+    } finally {
+      this.activeAcceptLocks.delete(lockKey);
     }
-
-    const pay = await this.economy.settleEmploymentPayroll(
-      employerId,
-      rec.workerId,
-      rec.calculatedWage,
-      rec.plotId,
-      `Payroll [${contract.contractId}]: ${rec.taskSummary}`,
-      Math.max(10, Math.round(rec.hoursWorked * 8)),
-      idempotencyKey || rec.recordId,
-    );
-
-    rec.approvalStatus = 'Approved';
-    rec.payrollTransactionId = pay.transactionId;
-    contract.totalHoursWorked = Math.round((contract.totalHoursWorked + rec.hoursWorked) * 100) / 100;
-    contract.totalPaidAmount = Math.round((contract.totalPaidAmount + rec.calculatedWage) * 100) / 100;
-    contract.updatedAt = new Date();
-
-    const worker = await this.getOrInitWorkerEntity(rec.workerId);
-    worker.xp += Math.max(10, Math.round(rec.hoursWorked * 8));
-    worker.level = Math.max(1, 1 + Math.floor(worker.xp / 250));
-    await this.saveWorkerEntity(worker);
-
-    if (this.dbWorkersAvailable && this.workRepo && this.contractRepo) {
-      await this.workRepo.save(rec);
-      await this.contractRepo.save(contract);
-    }
-    return { record: rec, contract };
   }
 
   async completeContract(
@@ -824,9 +840,10 @@ export class LabourMarketplaceService {
     contract.updatedAt = new Date();
 
     const worker = await this.getOrInitWorkerEntity(contract.workerId);
-    const totalStars = worker.rating * Math.max(1, worker.ratingCount) + rating;
-    worker.ratingCount += 1;
-    worker.rating = Math.round((totalStars / (worker.ratingCount + 1)) * 100) / 100;
+    const prevCount = Math.max(0, worker.ratingCount);
+    const totalStars = prevCount > 0 ? worker.rating * prevCount + rating : rating;
+    worker.ratingCount = prevCount + 1;
+    worker.rating = Math.round((totalStars / worker.ratingCount) * 100) / 100;
     worker.completedJobsCount += 1;
     worker.xp += 60 + rating * 10;
     worker.level = Math.max(1, 1 + Math.floor(worker.xp / 250));
